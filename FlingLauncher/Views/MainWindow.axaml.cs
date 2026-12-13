@@ -14,6 +14,7 @@ public partial class MainWindow : Window
     bool _catalogLoading;
     Release? _selectedRelease;
     string? _downloadedTrainerDir;
+    IReadOnlyList<SteamGame>? _steamGames;
 
     public WorkbenchModel Model { get; } = new();
 
@@ -36,6 +37,7 @@ public partial class MainWindow : Window
         try
         {
             Model.ApplyLibrary(await store, await faugus, await steam);
+            _steamGames = (await steam).Games;
         }
         catch (Library.LibraryReadException e)
         {
@@ -180,14 +182,82 @@ public partial class MainWindow : Window
             : $"Release for {sel.Name}: none selected.";
         PrimaryActionButton.Content = "Search";
         PrimaryActionButton.IsEnabled = sel is not null;
+        _selectedRelease = null;
+        _downloadedTrainerDir = null;
+        PopulatePrefixDetails(sel);
+        UpdatePrimaryAction();
+    }
+
+    /// <summary>Read-only prefix diagnostics for the selected row. Never installs, never writes.</summary>
+    void PopulatePrefixDetails(GameRow? sel)
+    {
         PrefixPath.Text = "—";
         ProtonPath.Text = "—";
         DotNetIndicator.Text = "—";
         VcIndicator.Text = "—";
         PrefixDiag.Text = "";
-        _selectedRelease = null;
-        _downloadedTrainerDir = null;
-        UpdatePrimaryAction();
+        if (sel is null) return;
+        try
+        {
+            // Local rows: profile prefix + named runner. Steam rows: standard compatdata/pfx + config_info runner.
+            switch (sel.Id)
+            {
+                case GameId.Local localId:
+                {
+                    var profile = Model.Profiles.FirstOrDefault(p => p.Id == localId.Id);
+                    if (profile is null)
+                    {
+                        PrefixDiag.Text = "No runtime profile assigned; choose one under Add game.";
+                        return;
+                    }
+                    PrefixPath.Text = profile.PrefixRoot;
+                    ProtonPath.Text = profile.ProtonDir.Length > 0 ? profile.ProtonDir : "not set";
+                    ApplyRuntimeStatus(ProtonRuntime.ReadRuntimeStatus(profile.PrefixRoot));
+                    break;
+                }
+                case GameId.Steam appId:
+                {
+                    var game = _steamGames?.FirstOrDefault(g => g.AppId == appId.AppId);
+                    if (game is null)
+                    {
+                        PrefixDiag.Text = "Steam entry no longer discovered; refresh the library.";
+                        return;
+                    }
+                    PrefixPath.Text = game.WinePrefix;
+                    var proton = PrefixPreparer.ProtonDirFromConfigInfo(game.CompatData);
+                    ProtonPath.Text = proton ?? "unknown — start the game once with its selected Proton, then refresh";
+                    var status = ProtonRuntime.ReadRuntimeStatus(game.WinePrefix);
+                    ApplyRuntimeStatus(status);
+                    if (!Directory.Exists(game.WinePrefix))
+                        PrefixDiag.Text = "Launch this game with Proton in Steam first; the prefix is not initialized.";
+                    break;
+                }
+                case GameId.Faugus faugus:
+                    PrefixDiag.Text = "Faugus manages this prefix; Start in Faugus delegates to faugus-launcher.";
+                    if (faugus.Prefix.Length > 0 && Directory.Exists(faugus.Prefix))
+                    {
+                        PrefixPath.Text = faugus.Prefix;
+                        var proton = PrefixPreparer.ProtonDirFromConfigInfo(faugus.Prefix);
+                        ProtonPath.Text = proton ?? "runner per Faugus config";
+                        ApplyRuntimeStatus(ProtonRuntime.ReadRuntimeStatus(faugus.Prefix));
+                    }
+                    break;
+            }
+        }
+        catch (Exception e)
+        {
+            PrefixDiag.Text = $"Read-only diagnosis failed: {e.Message}";
+        }
+    }
+
+    void ApplyRuntimeStatus(RuntimeStatus status)
+    {
+        DotNetIndicator.Text = status.Unknown ? "unknown" : status.DotNetReady ? "present" : "missing";
+        VcIndicator.Text = status.Unknown ? "unknown" : status.VcReady ? "present" : "missing";
+        if (status.Missing.Count > 0)
+            PrefixDiag.Text = $"Missing: {string.Join(", ", status.Missing)}.";
+        else if (status.Unknown)
+            PrefixDiag.Text = status.UnknownReason ?? "Registry unreadable.";
     }
 
     void UpdateReleaseSelection()

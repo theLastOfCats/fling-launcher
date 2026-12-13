@@ -55,6 +55,9 @@ public sealed record SteamGame
     public required string SteamRoot { get; init; }
     /// <summary>Absolute expected compatdata prefix; never substituted.</summary>
     public required string CompatData { get; init; }
+
+    /// <summary>The Wine prefix inside compatdata: the directory with system.reg/pfx semantics.</summary>
+    public string WinePrefix => Path.Combine(CompatData, "pfx");
 }
 
 /// <summary>The on-disk library: profiles and manually registered local games. Steam/Faugus entries are derived.</summary>

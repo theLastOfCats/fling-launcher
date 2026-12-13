@@ -1,4 +1,5 @@
 using System.Text;
+using FlingLauncher.Linux;
 
 namespace FlingLauncher.Services;
 
@@ -28,9 +29,19 @@ public static partial class ProtonRuntime
         var systemReg = Path.Combine(pfx, "system.reg");
         if (!Directory.Exists(pfx) || !File.Exists(systemReg))
             return new RuntimeStatus { Unknown = true, UnknownReason = $"No system.reg under '{pfx}'." };
-        // A local prefix carries pfx -> . (symlink); Steam compatdata prefixes have pfx as a directory.
-        if (!File.Exists(Path.Combine(pfx, "pfx")) && !Directory.Exists(Path.Combine(pfx, "pfx")))
-            return new RuntimeStatus { Unknown = true, UnknownReason = $"Prefix '{pfx}' has no pfx." };
+        // A local prefix carries pfx -> . (resolving to itself); a Steam compatdata prefix IS the
+        // pfx directory itself with no inner entry. Any inner pfx that does not resolve back to
+        // this directory means the argument is not the canonical prefix.
+        var innerPfx = Path.Combine(pfx, "pfx");
+        if (File.Exists(innerPfx) || Directory.Exists(innerPfx))
+        {
+            // Resolve symlinks (a local prefix's pfx -> .) before comparing canonical paths.
+            var info = new FileInfo(innerPfx);
+            var target = info.ResolveLinkTarget(returnFinalTarget: true);
+            var resolved = LinuxProcess.Canonical(target?.FullName ?? innerPfx);
+            if (!string.Equals(resolved, Path.GetFullPath(pfx), StringComparison.Ordinal))
+                return new RuntimeStatus { Unknown = true, UnknownReason = $"'{pfx}' is not the canonical prefix (inner pfx points elsewhere)." };
+        }
         try
         {
             using var stream = File.OpenRead(systemReg);

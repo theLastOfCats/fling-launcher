@@ -69,7 +69,9 @@ public static class RunningTargetResolver
     /// socket the wineserver sees matching the host prefix identity.</summary>
     public static RunningTarget ResolveSteam(SteamGame game)
     {
-        var prefixCanonical = LinuxProcess.Canonical(game.CompatData)
+        // The Wine prefix for a Steam game is <compatdata>/pfx; the compatdata root holds
+        // config_info and Steam's bookkeeping, not the registry.
+        var prefixCanonical = LinuxProcess.Canonical(Path.Combine(game.CompatData, "pfx"))
             ?? throw new ResolutionException("Steam compatdata prefix is not present on disk.");
         return Resolve(prefixCanonical, game.AppId.ToString(), game.InstallDir, null);
     }
