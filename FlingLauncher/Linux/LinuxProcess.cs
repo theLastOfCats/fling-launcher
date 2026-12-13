@@ -1,0 +1,195 @@
+using System.Buffers;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace FlingLauncher.Linux;
+
+/// <summary>A same-user wineserver matched to a canonical prefix and a concrete Proton directory.</summary>
+public sealed record RunningTarget
+{
+    public required string PrefixCanonical { get; init; }
+    public required string ProtonDir { get; init; }
+    public required int WineserverPid { get; init; }
+    /// <summary>Steam AppID when the wineserver runs under a Steam compatdata (env SteamAppId).</summary>
+    public uint? SteamAppId { get; init; }
+}
+
+/// <summary>Canonical prefix identity (device/inode) and Wine process scanning. No fallbacks:
+/// ambiguous or vanished servers are rejected, never guessed. Raw /proc contents are never logged.</summary>
+public static unsafe class LinuxProcess
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct Stat
+    {
+        public ulong StDev;
+        public ulong StIno;
+        public ulong StNlink;
+        public uint StMode;
+        public uint StUid;
+        public uint StGid;
+        public int __Pad0;
+        public ulong StRdev;
+        public long StSize;
+        public long StBlksize;
+        public long StBlocks;
+        public long StAtime, StAtimeNs, StMtime, StMtimeNs, StCtime, StCtimeNs;
+        public long __Unused0, __Unused1, __Unused2;
+    }
+
+    [DllImport("libc", SetLastError = true)]
+    static extern int stat(string pathname, Stat* buf);
+
+    /// <summary>device:inode of a path, or null when absent. Identity for prefix matching.</summary>
+    public static (long Dev, long Ino)? FileIdentity(string path)
+    {
+        Stat st;
+        var ptr = &st;
+        if (stat(path, ptr) != 0) return null;
+        return ((long)st.StDev, (long)st.StIno);
+    }
+
+    /// <summary>Canonical (fullpath, existing) directory string, or null.</summary>
+    public static string? Canonical(string path)
+    {
+        try
+        {
+            return Path.GetFullPath(path) is string p && Directory.Exists(p) ? p : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static int CurrentUid()
+    {
+        try
+        {
+            var line = File.ReadLines("/proc/self/status").FirstOrDefault(l => l.StartsWith("Uid:"));
+            if (line is not null)
+            {
+                var fields = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (fields.Length >= 2 && uint.TryParse(fields[1], out var uid)) return (int)uid;
+            }
+        }
+        catch { }
+        return 0;
+    }
+
+    public static List<(int Pid, string Name)> ListProcesses()
+    {
+        var result = new List<(int, string)>();
+        foreach (var dir in Directory.EnumerateDirectories("/proc"))
+        {
+            if (!int.TryParse(Path.GetFileName(dir), out var pid)) continue;
+            try
+            {
+                var comm = File.ReadAllText(Path.Combine(dir, "comm")).TrimEnd('\n');
+                result.Add((pid, comm));
+            }
+            catch { /* raced away */ }
+        }
+        return result;
+    }
+
+    /// <summary>Reads /proc/&lt;pid&gt;/environ; returns only WINEPREFIX, STEAM_COMPAT_DATA_PATH, SteamAppId.</summary>
+    public static (string WinePrefix, string SteamCompatData, string SteamAppId)? ReadWineEnv(int pid)
+    {
+        string? winePrefix = null, compat = null, appId = null;
+        try
+        {
+            var bytes = File.ReadAllBytes($"/proc/{pid}/environ");
+            var text = Encoding.UTF8.GetString(bytes);
+            foreach (var entry in text.Split('\0'))
+            {
+                var eq = entry.IndexOf('=');
+                if (eq <= 0) continue;
+                var key = entry[..eq];
+                var value = entry[(eq + 1)..];
+                switch (key)
+                {
+                    case "WINEPREFIX": winePrefix = value; break;
+                    case "STEAM_COMPAT_DATA_PATH": compat = value; break;
+                    case "SteamAppId": appId = value; break;
+                }
+            }
+        }
+        catch
+        {
+            return null; // raced away or unreadable
+        }
+        return (winePrefix ?? "", compat ?? "", appId ?? "");
+    }
+
+    /// <summary>Same-user wineservers: /proc/&lt;pid&gt;/exe link target. Only names `wineserver`.</summary>
+    public static List<(int Pid, string ExePath)> ListWineServers()
+    {
+        var servers = new List<(int, string)>();
+        foreach (var (pid, name) in ListProcesses())
+        {
+            if (name != "wineserver") continue;
+            try
+            {
+                var target = ReadLink($"/proc/{pid}/exe");
+                if (target is { Length: > 0 }) servers.Add((pid, target));
+            }
+            catch { }
+        }
+        return servers;
+    }
+
+    /// <summary>/proc/&lt;pid&gt;/exe identity for the wineserver executable check.</summary>
+    public static (long Dev, long Ino)? ExeIdentity(int pid) => FileIdentity($"/proc/{pid}/exe");
+
+    [DllImport("libc", SetLastError = true)]
+    static extern nint readlink(string pathname, byte* buf, nuint bufsiz);
+
+    /// <summary>Resolves a symlink target through readlink(2).</summary>
+    static string? ReadLink(string path)
+    {
+        Span<byte> buf = stackalloc byte[4096];
+        fixed (byte* p = buf)
+        {
+            var n = readlink(path, p, (nuint)buf.Length);
+            if (n < 0) return null;
+            return Encoding.UTF8.GetString(buf[..(int)n]);
+        }
+    }
+
+    /// <summary>The wineserver socket the process sees inside its namespace:
+    /// /proc/&lt;pid&gt;/root/tmp/.wine-&lt;uid&gt;/server-&lt;dev:x&gt;-&lt;ino:x&gt;/socket. Returns the host path when it exists.</summary>
+    public static string? WineserverSocketPath(int pid, string prefixCanonical)
+    {
+        try
+        {
+            if (FileIdentity(prefixCanonical) is not (var dev, var ino)) return null;
+            var uid = CurrentUid();
+            var socketPath = $"/proc/{pid}/root/tmp/.wine-{uid}/server-{dev:x}-{ino:x}/socket";
+            return File.Exists(socketPath) ? socketPath : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Whether /proc/&lt;pid&gt;/maps maps a Windows EXE under `directory` (canonical path match).</summary>
+    public static bool MapsExecutableUnder(int pid, string directory)
+    {
+        try
+        {
+            var canonical = Path.GetFullPath(directory);
+            foreach (var line in File.ReadLines($"/proc/{pid}/maps"))
+            {
+                var tabIndex = line.IndexOf('\t');
+                if (tabIndex < 0) continue;
+                var path = line[(tabIndex + 1)..].Trim();
+                if (path.Length == 0 || !path.StartsWith('/')) continue;
+                if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
+                if (Path.GetFullPath(path).Equals(canonical, StringComparison.Ordinal)) return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+}

@@ -8,6 +8,7 @@
     <AssemblyName>FlingLauncher</AssemblyName>
     <RootNamespace>FlingLauncher</RootNamespace>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
