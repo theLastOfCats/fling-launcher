@@ -1,0 +1,97 @@
+using System.Collections.ObjectModel;
+using Avalonia.Threading;
+using FlingLauncher.Services;
+
+namespace FlingLauncher.Views;
+
+/// <summary>One library rail row: game plus its derived state for display.</summary>
+public sealed record GameRow(GameId Id, string Name, string Kind, string StatusText)
+{
+    public string Key => Id.DiskKey;
+}
+
+/// <summary>Workbench state shared between views and tests: library rows, selection, search and
+/// releases. Disk/network work runs off the UI thread and posts back via Dispatcher.UIThread.Post,
+/// scoped by GameId and request generation.</summary>
+public sealed class WorkbenchModel
+{
+    public ObservableCollection<GameRow> Rows { get; } = [];
+    public ObservableCollection<Release> Releases { get; } = [];
+
+    public GameRow? Selected { get; private set; }
+    public string SearchText { get; set; } = "";
+    public string StatusLine { get; set; } = "Select a game.";
+    /// <summary>Attention-class status (errors, stale catalogue): rendered in #FFCD8A, not as color alone.</summary>
+    public bool StatusAttention { get; set; }
+
+    public IReadOnlyList<PrefixProfile> Profiles { get; private set; } = [];
+    public IReadOnlyList<CatalogEntry>? CatalogEntries { get; private set; }
+    public bool CatalogStale { get; private set; }
+
+    int _requestGeneration;
+
+    /// <summary>Rebuilds rail rows from local games, Faugus imports and the Steam scan.
+    /// Each section sorted case-insensitively by name then ID. Keeps selection by GameId;
+    /// when it vanished selects the first remaining row.</summary>
+    public void ApplyLibrary(LibraryStore store, FaugusScan? faugus, SteamScan steam)
+    {
+        var rows = new List<GameRow>();
+        foreach (var game in store.LocalGames.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ThenBy(g => g.Id))
+            rows.Add(new GameRow(new GameId.Local(game.Id), game.Name, "Local", ""));
+        if (faugus is not null)
+        {
+            foreach (var row in faugus.Rows.Where(r => r.Importable)
+                         .OrderBy(r => r.Title, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.GameId))
+                rows.Add(new GameRow(new GameId.Faugus(row.GameId!, row.Title!, row.Path!, row.Prefix ?? "", row.DisableUmu),
+                    row.Title!, "Faugus", ""));
+        }
+        foreach (var game in steam.Games.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ThenBy(g => g.AppId))
+            rows.Add(new GameRow(new GameId.Steam(game.AppId), game.Name, "Steam", ""));
+        Rows.Clear();
+        foreach (var row in rows) Rows.Add(row);
+        Profiles = store.Profiles;
+        if (Selected is { } sel && Rows.Any(r => r.Key == sel.Key)) return;
+        Selected = Rows.FirstOrDefault();
+        StatusLine = Selected is null ? "Add a game to begin." : $"Selected {Selected.Name}.";
+    }
+
+    public void Select(GameRow? row)
+    {
+        Selected = row;
+        if (row is not null)
+        {
+            // Stale results from another game must not survive a selection change scoped by GameId.
+            _requestGeneration++;
+            Releases.Clear();
+            StatusLine = $"Selected {row.Name}.";
+            StatusAttention = false;
+        }
+    }
+
+    /// <summary>Applies search matches; a stale response (older generation) is dropped.</summary>
+    public void ApplyReleases(GameRow forRow, int generation, IReadOnlyList<Release>? found, string error)
+    {
+        if (Selected?.Key != forRow.Key || generation != _requestGeneration) return;
+        Releases.Clear();
+        if (error.Length > 0)
+        {
+            StatusLine = error;
+            StatusAttention = true;
+        }
+        else
+        {
+            foreach (var release in found ?? []) Releases.Add(release);
+            StatusLine = found is { Count: > 0 } ? $"{found.Count} releases for {forRow.Name}." : "No standalone ZIP found.";
+            StatusAttention = found is { Count: > 0 } ? false : false;
+        }
+    }
+
+    public int NextGeneration() => ++_requestGeneration;
+
+    /// <summary>Explicit library refresh keeps selection by GameId; gone selects the first remaining.</summary>
+    public void SelectionAfterRefresh(GameId diskKey)
+    {
+        var kept = Rows.FirstOrDefault(r => r.Key == diskKey.DiskKey) ?? Rows.FirstOrDefault();
+        Selected = kept;
+    }
+}

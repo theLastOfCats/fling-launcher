@@ -16,6 +16,16 @@
     <SolidColorBrush x:Key="ThemeMutedBrush" Color="{StaticResource MutedTextColor}" />
     <SolidColorBrush x:Key="ThemeActionBrush" Color="{StaticResource ActionColor}" />
     <SolidColorBrush x:Key="ThemeAttentionBrush" Color="{StaticResource AttentionColor}" />
+    <!-- FluentTheme keys: point the system accent/selection vocabulary at the pinned palette. -->
+    <Color x:Key="SystemAccentColor">#79BFFF</Color>
+    <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="{StaticResource ActionColor}" />
+    <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="{StaticResource SurfaceAltColor}" />
+    <SolidColorBrush x:Key="TextOnAccentFillColorDefaultBrush" Color="#17222E" />
+    <SolidColorBrush x:Key="ControlFillColorDefaultBrush" Color="#1B2836" />
+    <SolidColorBrush x:Key="ControlStrokeColorDefaultBrush" Color="#31465C" />
+    <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="{StaticResource SurfaceAltColor}" />
+    <SolidColorBrush x:Key="ListItemBackgroundSelectedBrush" Color="#2C4257" />
+    <SolidColorBrush x:Key="ListItemBackgroundPointerOverBrush" Color="#273A4D" />
   </Application.Resources>
 
   <Application.Styles>
@@ -32,6 +42,26 @@
     </Style>
     <Style Selector="TextBlock.muted">
       <Setter Property="Foreground" Value="{DynamicResource ThemeMutedBrush}" />
+    </Style>
+    <Style Selector="ListBox">
+      <Setter Property="Background" Value="{DynamicResource ThemeSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="#31465C" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="ListBoxItem">
+      <Setter Property="Padding" Value="8,6" />
+    </Style>
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="#2C4257" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeActionBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="3" />
+    </Style>
+    <Style Selector="Button">
+      <Setter Property="CornerRadius" Value="3" />
+    </Style>
+    <Style Selector="Expander /template/ ToggleButton">
+      <Setter Property="Foreground" Value="{DynamicResource ThemeTextBrush}" />
     </Style>
   </Application.Styles>
 </Application>
