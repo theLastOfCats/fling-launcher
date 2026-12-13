@@ -63,5 +63,10 @@
     <Style Selector="Expander /template/ ToggleButton">
       <Setter Property="Foreground" Value="{DynamicResource ThemeTextBrush}" />
     </Style>
+    <!-- Attention status: amber #FFCD8A plus a text marker, never color alone. -->
+    <Style Selector="TextBlock.attention">
+      <Setter Property="Foreground" Value="{DynamicResource ThemeAttentionBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
   </Application.Styles>
 </Application>

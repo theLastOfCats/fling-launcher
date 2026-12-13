@@ -48,8 +48,8 @@
               <TextBlock x:Name="SignatureLine" Text="Choose a game, search FLiNG, pick a release."
                          TextWrapping="Wrap" FontWeight="Medium" />
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button x:Name="PrimaryActionButton" Content="Download" FontWeight="SemiBold" />
-                <Button x:Name="SecondaryActionButton" Content="Open FLiNG page" />
+                <Button x:Name="PrimaryActionButton" Content="Download" FontWeight="SemiBold" Click="OnPrimaryAction" />
+                <Button x:Name="SecondaryActionButton" Content="Open FLiNG page" Click="OnOpenFlingPage" />
               </StackPanel>
             </StackPanel>
           </Border>
@@ -59,8 +59,8 @@
             <StackPanel Orientation="Horizontal" Spacing="8">
               <TextBox x:Name="SearchBox" Width="320" Watermark="Search FLiNG trainers"
                        Text="{Binding SearchText, Mode=TwoWay}" />
-              <Button x:Name="SearchButton" Content="Search FLiNG" />
-              <Button x:Name="RefreshCatalogButton" Content="Refresh FLiNG catalogue" />
+              <Button x:Name="SearchButton" Content="Search FLiNG" Click="OnSearch" />
+              <Button x:Name="RefreshCatalogButton" Content="Refresh FLiNG catalogue" Click="OnRefreshCatalog" />
             </StackPanel>
             <TextBlock Classes="muted" x:Name="StatusLine" Text="{Binding StatusLine}"
                        TextWrapping="Wrap" />
