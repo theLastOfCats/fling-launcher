@@ -51,11 +51,15 @@
     <Style Selector="ListBoxItem">
       <Setter Property="Padding" Value="8,6" />
     </Style>
-    <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+    <!-- Direct property: the Fluent template binds the item chrome to ListBoxItem.Background,
+         so the selected row highlight renders without depending on template part names. -->
+    <Style Selector="ListBoxItem:selected">
       <Setter Property="Background" Value="#2C4257" />
+      <Setter Property="Foreground" Value="{DynamicResource ThemeTextBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="ListBoxItem:selected:focus /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="BorderBrush" Value="{DynamicResource ThemeActionBrush}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="3" />
     </Style>
     <Style Selector="Button">
       <Setter Property="CornerRadius" Value="3" />
