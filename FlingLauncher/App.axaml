@@ -1,0 +1,37 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="FlingLauncher.App"
+             RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <!-- Ink/steel palette: deep blue-grey surfaces, light text, blue actions, amber attention. -->
+    <Color x:Key="SurfaceColor">#17222E</Color>
+    <Color x:Key="SurfaceAltColor">#223344</Color>
+    <Color x:Key="TextColor">#DDE9F2</Color>
+    <Color x:Key="MutedTextColor">#AABDD0</Color>
+    <Color x:Key="ActionColor">#79BFFF</Color>
+    <Color x:Key="AttentionColor">#FFCD8A</Color>
+    <SolidColorBrush x:Key="ThemeBackgroundBrush" Color="{StaticResource SurfaceColor}" />
+    <SolidColorBrush x:Key="ThemeSurfaceBrush" Color="{StaticResource SurfaceAltColor}" />
+    <SolidColorBrush x:Key="ThemeTextBrush" Color="{StaticResource TextColor}" />
+    <SolidColorBrush x:Key="ThemeMutedBrush" Color="{StaticResource MutedTextColor}" />
+    <SolidColorBrush x:Key="ThemeActionBrush" Color="{StaticResource ActionColor}" />
+    <SolidColorBrush x:Key="ThemeAttentionBrush" Color="{StaticResource AttentionColor}" />
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme />
+    <!-- System sans at 14 px; game headings 22 px; 8 px spacing rhythm is applied per-view. -->
+    <Style Selector="Window">
+      <Setter Property="Background" Value="{DynamicResource ThemeBackgroundBrush}" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="Foreground" Value="{DynamicResource ThemeTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.h1">
+      <Setter Property="FontSize" Value="22" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBlock.muted">
+      <Setter Property="Foreground" Value="{DynamicResource ThemeMutedBrush}" />
+    </Style>
+  </Application.Styles>
+</Application>

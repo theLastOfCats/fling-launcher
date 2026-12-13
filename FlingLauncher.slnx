@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="FlingLauncher.Tests/FlingLauncher.Tests.csproj" />
+  <Project Path="FlingLauncher/FlingLauncher.csproj" />
+</Solution>

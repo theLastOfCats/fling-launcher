@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tests run with HOME and XDG_*_HOME in a scratch folder, so the launcher's library.json, trainers
+     and state (under ~/.local/share/fling-launcher etc.) never touch the real ones. XDG_DATA_HOME
+     matters: the test host would otherwise point .NET's GetFolderPath(LocalApplicationData) at the
+     build output folder. -->
+<RunSettings>
+  <RunConfiguration>
+    <EnvironmentVariables>
+      <HOME>/tmp/flinglauncher-tests-home</HOME>
+      <XDG_DATA_HOME>/tmp/flinglauncher-tests-home/.local/share</XDG_DATA_HOME>
+      <XDG_CONFIG_HOME>/tmp/flinglauncher-tests-home/.config</XDG_CONFIG_HOME>
+      <XDG_STATE_HOME>/tmp/flinglauncher-tests-home/.local/state</XDG_STATE_HOME>
+    </EnvironmentVariables>
+  </RunConfiguration>
+</RunSettings>

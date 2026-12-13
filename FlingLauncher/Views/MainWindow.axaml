@@ -1,0 +1,11 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="FlingLauncher.Views.MainWindow"
+        Title="FLiNG Launcher"
+        Width="1040" Height="680"
+        MinWidth="760" MinHeight="540">
+  <Grid>
+    <TextBlock Classes="h1" Margin="16,16,0,0" Text="FLiNG Launcher" />
+    <TextBlock Classes="muted" Margin="16,48,0,0" Text="Library loading…" />
+  </Grid>
+</Window>
