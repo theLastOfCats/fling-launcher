@@ -40,7 +40,7 @@ public class FlingCatalogTests
             && e.Slug == "sid-meiers-civilization-vi-trainer"
             && e.PageUrl.ToString() == "https://flingtrainer.com/trainer/sid-meiers-civilization-vi-trainer/");
         Assert.Contains(entries, e => e.Slug == "12345");
-        Assert.Single(entries, e => e.Slug == "portal-2-trainer");
+        Assert.Equal(1, entries.Count(e => e.Slug == "portal-2-trainer"));
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public class FlingCatalogTests
         Assert.Equal("trainer portal", FlingCatalog.SearchKey("Trainer Portal"));
 
         var results = FlingCatalog.Search(Index(), "portal 2 trainer");
-        Assert.Equal("Portal 2", results.Single().Title == "Portal 2 Trainer" ? "Portal 2" : results.Single().Title);
+        Assert.Equal("Portal 2 Trainer", results.Single().Title);
     }
 
     [Fact]
@@ -140,8 +140,8 @@ public class FlingCatalogTests
             Assert.Null(slug);
             return;
         }
-        Assert.EndsWith("/", pageUrl!.ToString());
-        Assert.Equal(href.Replace("FLINGTRAINER", "flingtrainer", StringComparison.Ordinal).Contains("some-game", StringComparison.Ordinal) ? "some-game" : slug, slug);
+        Assert.NotNull(slug);
+        Assert.Equal($"https://flingtrainer.com/trainer/{slug}/", pageUrl!.ToString());
     }
 
     [Fact]

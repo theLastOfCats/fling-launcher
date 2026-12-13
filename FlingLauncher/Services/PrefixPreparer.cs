@@ -33,7 +33,8 @@ public static class PrefixPreparer
             var root = fonts[..idx];
             var slash = root.LastIndexOf('/');
             var protonDir = slash > 0 ? root[..slash] : root;
-            return Directory.Exists(Path.Combine(protonDir, "proton")) ? protonDir : null;
+            // `proton` is an executable file, not a directory.
+            return File.Exists(Path.Combine(protonDir, "proton")) ? protonDir : null;
         }
         catch
         {

@@ -165,6 +165,16 @@ public static class VdfParser
     public static AcfNode Parse(string text)
     {
         int pos = 0;
+        SkipWhitespace(text, ref pos);
+        // Real Valve files wrap the payload in one top-level key: "libraryfolders" { … },
+        // "AppState" { … }. Accept both that shape and a bare { … } object.
+        if (pos < text.Length && text[pos] != '{')
+        {
+            ReadToken(text, ref pos);
+            SkipWhitespace(text, ref pos);
+            if (pos >= text.Length || text[pos] != '{')
+                throw new FormatException($"Expected '{{' at offset {pos}.");
+        }
         var root = ParseNode(text, ref pos, expectObject: true, out var dummy);
         if (pos != text.Length)
         {

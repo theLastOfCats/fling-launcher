@@ -291,10 +291,11 @@ public static class TrainerDownload
                     throw new DownloadException($"ZIP entry escapes the archive root: '{name}'.");
                 if (Path.IsPathRooted(name))
                     throw new DownloadException($"ZIP entry is rooted: '{name}'.");
-                var mode = entry.ExternalAttributes >> 16;
-                const uint ifmt = 0x170000u;
-                var fmt = (uint)mode & ifmt;
-                if (fmt != 0 && fmt != 0x100000u)
+                // Unix mode bits live in the high 16 bits; mask S_IFMT (0xF000). Regular file is
+                // 0x8000, symlink 0xA000, and 0 means no mode was stored (accepted). The arithmetic
+                // >> sign-extends negative high words, but 0xF000 masking is unaffected.
+                var fmt = (uint)(entry.ExternalAttributes >> 16) & 0xF000u;
+                if (fmt != 0 && fmt != 0x8000u)
                     throw new DownloadException($"ZIP entry is not a regular file: '{name}'.");
                 if (entry.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
                 {
