@@ -231,14 +231,23 @@ public static class TrainerDownload
                 var length = response.Content.Headers.ContentLength;
                 if (length is > MaxPayloadBytes)
                     throw new DownloadException($"Payload too large: {length.Value:N0} bytes (cap {MaxPayloadBytes:N0}).");
-                // Stream to staging, bounded.
-                await using (var content = await response.Content.ReadAsStreamAsync(cancellation).ConfigureAwait(false))
+                // Stream the archive to a staging file (bounded), validate it, then extract the
+                // single .exe to destPath — reading the entry to EOF verifies its CRC.
+                var stagingZip = destPath + ".zip";
+                try
                 {
-                    await using var output = File.Create(destPath);
-                    await ZipValidation.StreamBoundedAsync(content, output, MaxPayloadBytes, cancellation).ConfigureAwait(false);
+                    await using (var content = await response.Content.ReadAsStreamAsync(cancellation).ConfigureAwait(false))
+                    {
+                        await using var output = File.Create(stagingZip);
+                        await ZipValidation.StreamBoundedAsync(content, output, MaxPayloadBytes, cancellation).ConfigureAwait(false);
+                    }
+                    ZipValidation.ExtractSingleExecutable(stagingZip, destPath);
+                    return destPath;
                 }
-                ZipValidation.ValidateExecutableZip(destPath);
-                return destPath;
+                finally
+                {
+                    try { if (File.Exists(stagingZip)) File.Delete(stagingZip); } catch { }
+                }
             }
         }
         throw new DownloadException("Unreachable redirect state.");
@@ -305,13 +314,39 @@ public static class TrainerDownload
             return false;
         }
 
-        /// <summary>Reads one entry fully to EOF (CRC checked by the ZipArchive reader), then validates
-        /// the PE header: MZ, PE\0\0 at the DOS e_lfanew, executable image (not DLL), x86/x64 machine.</summary>
-        public static void ValidateSingleExe(ZipArchive archive, string exeEntryName)
+        /// <summary>Validates the archive, streams its single .exe to destPath (reading to EOF
+        /// verifies the entry's CRC), then validates the extracted PE header in place.</summary>
+        public static void ExtractSingleExecutable(string zipPath, string destPath)
         {
-            var entry = archive.GetEntry(exeEntryName) ?? throw new DownloadException("Trainer EXE vanished from the archive.");
-            if (entry.Length > MaxPayloadBytes) throw new DownloadException($"Trainer EXE too large: {entry.Length:N0} bytes.");
-            using var stream = entry.Open();
+            var exeEntryName = ValidateExecutableZip(zipPath);
+            using var archive = new ZipArchive(File.OpenRead(zipPath), ZipArchiveMode.Read);
+            var entry = archive.GetEntry(exeEntryName)
+                ?? throw new DownloadException("Trainer EXE vanished from the archive.");
+            if (entry.Length > MaxPayloadBytes)
+                throw new DownloadException($"Trainer EXE too large: {entry.Length:N0} bytes.");
+            using (var src = entry.Open())
+            using (var dst = File.Create(destPath))
+            {
+                // Copy to EOF: the ZipArchive deflate reader throws InvalidDataException on CRC mismatch.
+                var buffer = new byte[81920];
+                long total = 0;
+                int read;
+                while ((read = src.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    total += read;
+                    if (total > MaxPayloadBytes)
+                        throw new DownloadException($"Trainer EXE exceeds the {MaxPayloadBytes:N0}-byte cap.");
+                    dst.Write(buffer, 0, read);
+                }
+            }
+            ValidatePeFile(destPath);
+        }
+
+        /// <summary>PE gates on the extracted file: MZ, PE\0\0 at the DOS e_lfanew offset,
+        /// executable image (not DLL), x86/x64 machine. Format identification, not malware trust.</summary>
+        public static void ValidatePeFile(string path)
+        {
+            using var stream = File.OpenRead(path);
             var header = new byte[4096];
             int readTotal = 0, read;
             while (readTotal < header.Length && (read = stream.Read(header, readTotal, header.Length - readTotal)) > 0)
@@ -329,14 +364,12 @@ public static class TrainerDownload
             if (machine is not (machineX64 or machineX86))
                 throw new DownloadException($"Trainer EXE targets an unsupported CPU: 0x{machine:X4}.");
             var characteristics = MemoryMarshal.Read<ushort>(header.AsSpan(peOffset + 22, 2));
-            const ushort fileImage = 0x0001, fileDll = 0x2000;
+            // 0x0002 = IMAGE_FILE_EXECUTABLE (0x0001 is RELOCS_STRIPPED); 0x2000 = IMAGE_FILE_DLL.
+            const ushort fileImage = 0x0002, fileDll = 0x2000;
             if ((characteristics & fileImage) == 0)
                 throw new DownloadException("Trainer EXE is not an executable image.");
             if ((characteristics & fileDll) != 0)
                 throw new DownloadException("Trainer EXE is a DLL, not a standalone executable.");
-            // Reading to EOF verifies the entry's CRC (bad CRC throws InvalidDataException from the deflate path).
-            var buffer = new byte[8192];
-            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0) { }
         }
 
         public static async Task StreamBoundedAsync(Stream source, Stream destination, long cap, CancellationToken cancellation)

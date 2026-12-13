@@ -40,7 +40,9 @@ public static class FlingCatalog
             if (href.Length == 0) continue;
             if (!TryAcceptTrainerUrl(href, out var url, out var slug)) continue;
             if (!seen.Add(url!.ToString())) continue;
-            var title = a.InnerText is { Length: > 0 } t ? NormalizeWhitespace(t) : "";
+            var title = a.InnerText is { Length: > 0 } t
+                ? NormalizeWhitespace(HtmlEntity.DeEntitize(t))
+                : "";
             if (title.Length == 0) continue;
             entries.Add(new CatalogEntry(title, url!, slug!));
         }

@@ -57,7 +57,7 @@
           <!-- Search + releases -->
           <StackPanel Spacing="8">
             <StackPanel Orientation="Horizontal" Spacing="8">
-              <TextBox x:Name="SearchBox" Width="320" Watermark="Search FLiNG trainers"
+              <TextBox x:Name="SearchBox" Width="320" PlaceholderText="Search FLiNG trainers"
                        Text="{Binding SearchText, Mode=TwoWay}" />
               <Button x:Name="SearchButton" Content="Search FLiNG" Click="OnSearch" />
               <Button x:Name="RefreshCatalogButton" Content="Refresh FLiNG catalogue" Click="OnRefreshCatalog" />
