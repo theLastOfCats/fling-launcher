@@ -1,0 +1,101 @@
+using FlingLauncher.Linux;
+using FlingLauncher.Services;
+
+namespace FlingLauncher.Tests;
+
+/// <summary>ResolveLocal must look for the game EXE in the prefix's client processes: the
+/// wineserver itself never maps the game executable. Fakes the /proc seam.</summary>
+public class RunningTargetTests : IDisposable
+{
+    readonly string _prefix;
+    readonly string _gameExe;
+    readonly string _protonDir;
+
+    public RunningTargetTests()
+    {
+        LinuxProcess.FakeProtonRoot = "";
+        var root = Path.Combine(Path.GetTempPath(), "flingtests", Guid.NewGuid().ToString("N"));
+        _prefix = Path.Combine(root, "pfx");
+        _gameExe = Path.Combine(root, "game", "play.exe");
+        _protonDir = Path.Combine(root, "proton");
+        Directory.CreateDirectory(_prefix);
+        Directory.CreateDirectory(Path.GetDirectoryName(_gameExe)!);
+        Directory.CreateDirectory(Path.Combine(_protonDir, "files", "bin"));
+        File.WriteAllText(_gameExe, "x");
+        File.WriteAllText(Path.Combine(_protonDir, "files", "bin", "wineserver"), "x");
+        LinuxProcess.FakeProtonRoot = _protonDir;
+    }
+
+    public void Dispose()
+    {
+        LinuxProcess.FakeProcesses = null;
+        LinuxProcess.FakeProtonRoot = "";
+        try { Directory.Delete(Path.GetDirectoryName(_prefix)!, true); } catch { }
+    }
+
+    LocalGame Game() => new()
+    {
+        Id = Guid.NewGuid(), Name = "G", GameExe = _gameExe, ProfileId = Guid.NewGuid(),
+    };
+
+    PrefixProfile Profile() => new()
+    {
+        Id = Guid.NewGuid(), Label = "P", PrefixRoot = _prefix, ProtonDir = _protonDir, Owned = true,
+    };
+
+    [Fact]
+    public void Wineserver_without_exe_mapping_but_client_process_mapping_resolves()
+    {
+        // The wineserver maps no .exe; the client process maps the game exe exactly.
+        LinuxProcess.FakeProcesses =
+        [
+            new FakeProcEntry(101, "wineserver", _prefix, "", "", []),
+            new FakeProcEntry(102, "game.exe", _prefix, "", "", [_gameExe]),
+        ];
+        var target = RunningTargetResolver.ResolveLocal(Game(), Profile());
+        Assert.Equal(101, target.WineserverPid);
+        Assert.Equal(_prefix, target.PrefixCanonical);
+        Assert.Equal(_protonDir, target.ProtonDir);
+    }
+
+    [Fact]
+    public void Wineserver_without_exe_and_no_client_mapping_is_rejected()
+    {
+        LinuxProcess.FakeProcesses =
+        [
+            new FakeProcEntry(101, "wineserver", _prefix, "", "", []),
+            new FakeProcEntry(102, "game.exe", _prefix, "", "", []),
+        ];
+        var ex = Assert.Throws<RunningTargetResolver.ResolutionException>(
+            () => RunningTargetResolver.ResolveLocal(Game(), Profile()));
+        Assert.Contains("Start the selected game", ex.Message);
+    }
+
+    [Fact]
+    public void Client_in_a_different_prefix_does_not_count()
+    {
+        LinuxProcess.FakeProcesses =
+        [
+            new FakeProcEntry(101, "wineserver", _prefix, "", "", []),
+            new FakeProcEntry(103, "game.exe", "/tmp/other-prefix", "", "", [_gameExe]),
+        ];
+        Assert.Throws<RunningTargetResolver.ResolutionException>(
+            () => RunningTargetResolver.ResolveLocal(Game(), Profile()));
+    }
+
+    [Fact]
+    public void Running_exe_alias_matches_when_set()
+    {
+        var alias = Path.Combine(Path.GetDirectoryName(_prefix)!, "launcher.exe");
+        File.WriteAllText(alias, "x");
+        var game = Game();
+        game = game with { RunningExe = alias };
+        LinuxProcess.FakeProcesses =
+        [
+            new FakeProcEntry(101, "wineserver", _prefix, "", "", []),
+            new FakeProcEntry(102, "launcher.exe", _prefix, "", "", [alias]),
+        ];
+        var target = RunningTargetResolver.ResolveLocal(game, Profile());
+        Assert.Equal(101, target.WineserverPid);
+    }
+}

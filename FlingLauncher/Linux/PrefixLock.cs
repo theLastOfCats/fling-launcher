@@ -120,7 +120,9 @@ public static class RunningTargetResolver
             if (localExes is not null)
             {
                 // Local: a Windows process for one of the selected executables in that prefix.
-                if (!localExes.Any(exe => LinuxProcess.MapsExecutableUnder(pid, Path.GetDirectoryName(exe)!)))
+                // The wineserver itself never maps the game EXE (that lives in its client
+                // processes), so scan the prefix's processes, not the server pid.
+                if (!PrefixRunsAnyExe(claimedPrefix, localExes))
                     continue;
             }
             candidates.Add(new RunningTarget
@@ -177,21 +179,46 @@ public static class RunningTargetResolver
         return "";
     }
 
-    /// <summary>Whether any Wine process in this prefix maps an EXE from the game's install directory.</summary>
-    static bool PrefixRunsGameExe(int pid, string installDir)
+    /// <summary>Whether any process claiming this prefix maps one of the selected executables exactly.</summary>
+    static bool PrefixRunsAnyExe(string claimedPrefix, string[] localExes)
     {
-        // The pid at hand is the wineserver; game processes are its siblings. Scan processes with the
-        // same WINEPREFIX identity for an .exe mapping from the install directory.
-        var prefixIdentity = LinuxProcess.FileIdentity(installDir);
+        var canonicals = localExes
+            .Where(e => !string.IsNullOrWhiteSpace(e))
+            .Select(e => Path.GetFullPath(e.Trim()))
+            .ToHashSet(StringComparer.Ordinal);
         foreach (var (otherPid, _) in LinuxProcess.ListProcesses())
         {
-            var env = LinuxProcess.ReadWineEnv(otherPid);
-            if (env is null) continue;
-            var (winePrefix, compat, _) = env.Value;
-            var claimed = compat.Length > 0
-                ? LinuxProcess.Canonical(Path.Combine(compat, "pfx"))
-                : LinuxProcess.Canonical(winePrefix);
-            if (claimed == null) continue;
+            if (!ProcessClaimsPrefix(otherPid, claimedPrefix)) continue;
+            foreach (var exe in canonicals)
+                if (LinuxProcess.MapsExecutableUnder(otherPid, exe)) return true;
+        }
+        return false;
+    }
+
+    static bool ProcessClaimsPrefix(int pid, string claimedPrefix)
+    {
+        var env = LinuxProcess.ReadWineEnv(pid);
+        if (env is null) return false;
+        var (winePrefix, compat, _) = env.Value;
+        var claimed = compat.Length > 0
+            ? LinuxProcess.Canonical(Path.Combine(compat, "pfx"))
+            : LinuxProcess.Canonical(winePrefix);
+        return claimed == claimedPrefix;
+    }
+    /// <summary>Whether any process claiming the prefix of this wineserver maps an .exe from the
+    /// game's install directory (game processes are the server's clients, not the server itself).</summary>
+    static bool PrefixRunsGameExe(int pid, string installDir)
+    {
+        var env = LinuxProcess.ReadWineEnv(pid);
+        if (env is null) return false;
+        var (winePrefix, compat, _) = env.Value;
+        var claimed = compat.Length > 0
+            ? LinuxProcess.Canonical(Path.Combine(compat, "pfx"))
+            : LinuxProcess.Canonical(winePrefix);
+        if (claimed == null) return false;
+        foreach (var (otherPid, _) in LinuxProcess.ListProcesses())
+        {
+            if (!ProcessClaimsPrefix(otherPid, claimed)) continue;
             if (LinuxProcess.MapsExecutableUnder(otherPid, installDir)) return true;
         }
         return false;

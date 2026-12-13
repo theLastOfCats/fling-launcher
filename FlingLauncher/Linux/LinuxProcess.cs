@@ -14,10 +14,18 @@ public sealed record RunningTarget
     public uint? SteamAppId { get; init; }
 }
 
+/// <summary>Process snapshot seam for tests: (pid, comm, WINEPREFIX, STEAM_COMPAT_DATA_PATH,
+/// SteamAppId, exe-mappings). When set, /proc scans read this instead of the real process list.</summary>
+internal sealed record FakeProcEntry(int Pid, string Comm, string WinePrefix, string SteamCompatData,
+    string SteamAppId, string[] ExeMappings);
+
 /// <summary>Canonical prefix identity (device/inode) and Wine process scanning. No fallbacks:
 /// ambiguous or vanished servers are rejected, never guessed. Raw /proc contents are never logged.</summary>
 public static unsafe class LinuxProcess
 {
+    /// <summary>Test seam; null = real /proc.</summary>
+    internal static List<FakeProcEntry>? FakeProcesses;
+
     [StructLayout(LayoutKind.Sequential)]
     struct Stat
     {
@@ -79,6 +87,8 @@ public static unsafe class LinuxProcess
 
     public static List<(int Pid, string Name)> ListProcesses()
     {
+        if (FakeProcesses is { } fakes)
+            return fakes.Select(f => (f.Pid, f.Comm)).ToList();
         var result = new List<(int, string)>();
         foreach (var dir in Directory.EnumerateDirectories("/proc"))
         {
@@ -96,6 +106,8 @@ public static unsafe class LinuxProcess
     /// <summary>Reads /proc/&lt;pid&gt;/environ; returns only WINEPREFIX, STEAM_COMPAT_DATA_PATH, SteamAppId.</summary>
     public static (string WinePrefix, string SteamCompatData, string SteamAppId)? ReadWineEnv(int pid)
     {
+        if (FakeProcesses is { } fakes && fakes.FirstOrDefault(f => f.Pid == pid) is { } fake)
+            return (fake.WinePrefix, fake.SteamCompatData, fake.SteamAppId);
         string? winePrefix = null, compat = null, appId = null;
         try
         {
@@ -125,6 +137,9 @@ public static unsafe class LinuxProcess
     /// <summary>Same-user wineservers: /proc/&lt;pid&gt;/exe link target. Only names `wineserver`.</summary>
     public static List<(int Pid, string ExePath)> ListWineServers()
     {
+        if (FakeProcesses is { } fakes)
+            return fakes.Where(f => f.Comm == "wineserver")
+                .Select(f => (f.Pid, $"/proc/{f.Pid}/exe")).ToList();
         var servers = new List<(int, string)>();
         foreach (var (pid, name) in ListProcesses())
         {
@@ -140,7 +155,17 @@ public static unsafe class LinuxProcess
     }
 
     /// <summary>/proc/&lt;pid&gt;/exe identity for the wineserver executable check.</summary>
-    public static (long Dev, long Ino)? ExeIdentity(int pid) => FileIdentity($"/proc/{pid}/exe");
+    public static (long Dev, long Ino)? ExeIdentity(int pid)
+    {
+        if (FakeProcesses is { } fakes && fakes.FirstOrDefault(f => f.Pid == pid) is { } fake)
+            return FileIdentity($"/proc/{fake.Pid}/exe") is { } real && real.Dev != 0
+                ? real
+                : FileIdentity(Path.Combine(FakeProtonRoot, "files", "bin", "wineserver"));
+        return FileIdentity($"/proc/{pid}/exe");
+    }
+
+    /// <summary>Test seam: the Proton root that fake wineservers are treated as running from.</summary>
+    internal static string FakeProtonRoot = "";
 
     [DllImport("libc", SetLastError = true)]
     static extern nint readlink(string pathname, byte* buf, nuint bufsiz);
@@ -174,9 +199,16 @@ public static unsafe class LinuxProcess
         }
     }
 
-    /// <summary>Whether /proc/&lt;pid&gt;/maps maps a Windows EXE under `directory` (canonical path match).</summary>
+    /// <summary>Whether /proc/&lt;pid&gt;/maps maps a Windows EXE exactly equal to `directory` (canonical path match).</summary>
     public static bool MapsExecutableUnder(int pid, string directory)
     {
+        if (FakeProcesses is { } fakes && fakes.FirstOrDefault(f => f.Pid == pid) is { } fake)
+        {
+            var canonical = Path.GetFullPath(directory);
+            return fake.ExeMappings.Any(m =>
+                m.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                && Path.GetFullPath(m).Equals(canonical, StringComparison.Ordinal));
+        }
         try
         {
             var canonical = Path.GetFullPath(directory);
