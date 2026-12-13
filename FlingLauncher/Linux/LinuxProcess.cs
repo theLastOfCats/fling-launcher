@@ -65,10 +65,11 @@ public static unsafe class LinuxProcess
     {
         try
         {
+            // /proc/self/status separates the Uid fields with tabs, not spaces.
             var line = File.ReadLines("/proc/self/status").FirstOrDefault(l => l.StartsWith("Uid:"));
             if (line is not null)
             {
-                var fields = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                var fields = line.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
                 if (fields.Length >= 2 && uint.TryParse(fields[1], out var uid)) return (int)uid;
             }
         }
