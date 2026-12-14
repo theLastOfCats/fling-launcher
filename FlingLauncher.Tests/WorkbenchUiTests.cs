@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using AvaloniaPath = Avalonia.Controls.Shapes.Path;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -191,27 +192,60 @@ public class WorkbenchUiTests
     }
 
     [AvaloniaFact]
-    public void Theme_toggle_switches_requested_variant_and_button_label()
+    public void Theme_toggle_switches_requested_variant_and_glyph()
     {
         var window = BuildWindow(OneLocalGame("Theta Game", "/tmp/flingtests-prefix-theme"));
         try
         {
             var toggle = window.FindControl<Button>("ThemeToggleButton");
+            var sun = window.FindControl<AvaloniaPath>("SunIcon");
+            var moon = window.FindControl<AvaloniaPath>("MoonIcon");
             Assert.NotNull(toggle);
-            Assert.Equal("Light theme", toggle.Content);
+            Assert.NotNull(sun);
+            Assert.NotNull(moon);
             Assert.Equal(ThemeVariant.Dark, Application.Current!.RequestedThemeVariant);
+            Assert.True(sun!.IsVisible);
+            Assert.False(moon!.IsVisible);
 
             toggle!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
 
             Assert.Equal(ThemeVariant.Light, Application.Current.RequestedThemeVariant);
-            Assert.Equal("Dark theme", toggle.Content);
+            Assert.False(sun.IsVisible);
+            Assert.True(moon.IsVisible);
         }
         finally
         {
             Application.Current!.RequestedThemeVariant = ThemeVariant.Dark;
             window.Close();
         }
+    }
+
+    [AvaloniaFact]
+    public void Search_glyph_opens_and_closes_the_search_panel()
+    {
+        var window = BuildWindow(OneLocalGame("Sigma Game", "/tmp/flingtests-prefix-search"));
+        try
+        {
+            var panel = window.FindControl<Border>("SearchPanel");
+            var toggle = window.FindControl<Button>("SearchToggleButton");
+            Assert.NotNull(panel);
+            Assert.NotNull(toggle);
+            Assert.False(panel!.IsVisible);
+
+            toggle!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(panel.IsVisible);
+            Assert.True(toggle.Classes.Contains("active"));
+
+            toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.False(panel.IsVisible);
+            Assert.False(toggle.Classes.Contains("active"));
+        }
+        finally { window.Close(); }
     }
 
     [AvaloniaFact]

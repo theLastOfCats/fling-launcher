@@ -15,16 +15,36 @@
           <TextBlock Classes="muted" FontSize="12" Text="Trainer workbench for Steam and local games" />
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <Button x:Name="ThemeToggleButton" Content="Light theme" Click="OnToggleTheme"
-                  ToolTip.Tip="Switch between light and dark theme" />
+          <Button x:Name="SearchToggleButton" Classes="icon-button" Click="OnToggleSearch"
+                  ToolTip.Tip="Open search" AutomationProperties.Name="Search FLiNG">
+            <Path Data="M 12.5,7 A 5.5,5.5 0 1 1 1.5,7 A 5.5,5.5 0 1 1 12.5,7 M 11,11 L 15,15"
+                  Width="16" Height="16" Stretch="Uniform" Fill="Transparent"
+                  Stroke="{DynamicResource ThemeTextBrush}" StrokeThickness="1.6"
+                  StrokeLineCap="Round" />
+          </Button>
+          <Button x:Name="ThemeToggleButton" Classes="icon-button" Click="OnToggleTheme"
+                  ToolTip.Tip="Switch theme" AutomationProperties.Name="Switch theme">
+            <Grid Width="16" Height="16">
+              <Path x:Name="MoonIcon"
+                    Data="M 13.2,10.1 A 5.6,5.6 0 1 1 5.9,2.8 A 4.4,4.4 0 0 0 13.2,10.1 Z"
+                    Width="16" Height="16" Stretch="Uniform"
+                    Fill="{DynamicResource ThemeTextBrush}" />
+              <Path x:Name="SunIcon"
+                    Data="M 5.2,8 A 2.8,2.8 0 1 1 10.8,8 A 2.8,2.8 0 1 1 5.2,8 M 8,1 L 8,3 M 8,13 L 8,15 M 1,8 L 3,8 M 13,8 L 15,8 M 3,11 L 4.5,9.5 M 11.5,6.5 L 13,5 M 13,11 L 11.5,9.5 M 4.5,6.5 L 3,5"
+                    Width="16" Height="16" Stretch="Uniform" Fill="Transparent"
+                    Stroke="{DynamicResource ThemeTextBrush}" StrokeThickness="1.6"
+                    StrokeLineCap="Round" IsVisible="False" />
+            </Grid>
+          </Button>
           <Button x:Name="RefreshLibraryButton" Content="Refresh library" Click="OnRefreshLibrary" />
           <Button x:Name="AddGameButton" Content="Add game" Click="OnAddGame" />
         </StackPanel>
       </Grid>
     </Border>
 
-    <!-- Search toolbar: app-level row, not inside a game card -->
-    <Border Grid.Row="1" Background="{DynamicResource ThemeSurfaceBrush}"
+    <!-- Search toolbar: opens from the search glyph -->
+    <Border Grid.Row="1" x:Name="SearchPanel" IsVisible="False"
+            Background="{DynamicResource ThemeSurfaceBrush}"
             BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="0,0,0,1" Padding="20,10">
       <Grid ColumnDefinitions="*,Auto,Auto">
         <TextBox Grid.Column="0" x:Name="SearchBox" PlaceholderText="Search FLiNG trainers for the selected game…"
@@ -96,7 +116,7 @@
               <TextBlock x:Name="SignatureLine" Text="Choose a game, search FLiNG, pick a release."
                          TextWrapping="Wrap" FontWeight="SemiBold" />
               <WrapPanel Orientation="Horizontal">
-                <Button x:Name="PrimaryActionButton" Classes="primary" Content="Search"
+                <Button x:Name="PrimaryActionButton" Classes="primary" Content="Search" IsVisible="False"
                         Click="OnPrimaryAction" Margin="0,0,8,8" />
                 <Button x:Name="StartButton" Content="Start game" Click="OnStartGame" Margin="0,0,8,8" />
                 <Button x:Name="PreparePrefixButton" Content="Prepare prefix" Click="OnPreparePrefix" Margin="0,0,8,8" />

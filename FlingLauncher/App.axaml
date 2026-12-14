@@ -229,10 +229,37 @@
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="ListBoxItem:pointerover Button.row-icon">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Button.row-icon:focus">
+      <Setter Property="Opacity" Value="1" />
     </Style>
     <Style Selector="Button.row-icon:pointerover">
+      <Setter Property="Opacity" Value="1" />
       <Setter Property="Background" Value="{DynamicResource ThemeGhostHoverBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorderBrush}" />
+    </Style>
+    <Style Selector="Button.icon-button">
+      <Setter Property="Background" Value="{DynamicResource ThemeControlBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorderStrongBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="8" />
+      <Setter Property="MinWidth" Value="36" />
+      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.icon-button:pointerover">
+      <Setter Property="Background" Value="{DynamicResource ThemeControlHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeActionBrush}" />
+    </Style>
+    <Style Selector="Button.icon-button.active">
+      <Setter Property="Background" Value="{DynamicResource ThemeGhostHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeActionBrush}" />
     </Style>
 
     <Style Selector="TextBox">

@@ -702,14 +702,11 @@ public partial class MainWindow : Window
     void UpdatePrimaryAction()
     {
         PrimaryActionButton.IsEnabled = !_busy && Model.Selected is not null;
-        if (Model.Selected is null)
+        if (Model.Selected is null || _selectedRelease is null)
         {
+            // Search lives in the toolbar; the detail primary appears only for Download / Run trainer.
             PrimaryActionButton.Content = "Search";
-            return;
-        }
-        if (_selectedRelease is null)
-        {
-            PrimaryActionButton.Content = "Search";
+            PrimaryActionButton.IsVisible = false;
             return;
         }
         if (_downloadedTrainerDir is not null && TrainerDownload.IsCachedComplete(_downloadedTrainerDir))
@@ -720,6 +717,7 @@ public partial class MainWindow : Window
         {
             PrimaryActionButton.Content = "Download";
         }
+        PrimaryActionButton.IsVisible = true;
         UpdateActionButtons();
     }
 
@@ -752,12 +750,27 @@ public partial class MainWindow : Window
         _theme = theme == "light" ? "light" : "dark";
         if (Application.Current is { } app)
             app.RequestedThemeVariant = _theme == "light" ? ThemeVariant.Light : ThemeVariant.Dark;
-        ThemeToggleButton.Content = _theme == "light" ? "Dark theme" : "Light theme";
+        var showMoon = _theme == "light"; // in light theme offer switching to dark
+        MoonIcon.IsVisible = showMoon;
+        SunIcon.IsVisible = !showMoon;
+        ToolTip.SetTip(ThemeToggleButton,
+            _theme == "light" ? "Switch to dark theme" : "Switch to light theme");
         if (save) UiTheme.Save(_theme);
     }
 
     void OnToggleTheme(object? sender, RoutedEventArgs e) =>
         ApplyTheme(_theme == "light" ? "dark" : "light", save: true);
+
+    void OnToggleSearch(object? sender, RoutedEventArgs e) => ToggleSearch();
+
+    void ToggleSearch(bool? open = null)
+    {
+        var show = open ?? !SearchPanel.IsVisible;
+        SearchPanel.IsVisible = show;
+        SearchToggleButton.Classes.Set("active", show);
+        ToolTip.SetTip(SearchToggleButton, show ? "Close search" : "Open search");
+        if (show) SearchBox.Focus();
+    }
 
     void OnShowHiddenToggle(object? sender, RoutedEventArgs e)
     {
@@ -915,9 +928,19 @@ public partial class MainWindow : Window
 
     void OnKeyDown(object? sender, Avalonia.Input.KeyEventArgs e)
     {
-        if (e.Key == Avalonia.Input.Key.Enter && ReferenceEquals(e.Source, SearchBox))
+        if (e.Key == Avalonia.Input.Key.F && e.KeyModifiers == Avalonia.Input.KeyModifiers.Control)
+        {
+            ToggleSearch(open: true);
+            e.Handled = true;
+        }
+        else if (e.Key == Avalonia.Input.Key.Enter && ReferenceEquals(e.Source, SearchBox))
         {
             _ = SearchFlingAsync(refreshCatalog: false);
+            e.Handled = true;
+        }
+        else if (e.Key == Avalonia.Input.Key.Escape && SearchBox.IsFocused && SearchPanel.IsVisible)
+        {
+            ToggleSearch(open: false);
             e.Handled = true;
         }
         else if (e.Key == Avalonia.Input.Key.Escape)
