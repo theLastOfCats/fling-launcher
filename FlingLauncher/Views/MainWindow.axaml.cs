@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     bool _syncingRail;
     bool _syncingDownloaded;
     bool _busy;
+    bool _syncingReleases;
     CancellationTokenSource? _waitCts;
 
     sealed record RowTarget(bool Ok, string Error, RunningTarget? Target, SteamGame? Steam,
@@ -159,6 +160,10 @@ public partial class MainWindow : Window
                     var dir = TrainerDownload.TrainerDir(game.Key, _selectedRelease.DownloadUrl);
                     if (TrainerDownload.IsCachedComplete(dir)) _downloadedTrainerDir = dir;
                 }
+                _syncingReleases = true;
+                ReleaseList.SelectedItem = _selectedRelease;
+                _syncingReleases = false;
+                UpdateSectionHints();
                 UpdateReleaseSelection();
                 SetStatus(releases.Count == 0
                     ? $"No standalone ZIP found for {chosen.Title}. Open the FLiNG page for other formats."
@@ -201,6 +206,7 @@ public partial class MainWindow : Window
                 var match = Model.Downloaded.FirstOrDefault(d => d.Dir == _downloadedTrainerDir);
                 DownloadedList.SelectedItem = match;
                 _syncingDownloaded = false;
+                UpdateSectionHints();
             }
             UpdatePrimaryAction();
         }
@@ -559,6 +565,8 @@ public partial class MainWindow : Window
         _syncingDownloaded = true;
         Model.Downloaded.Clear();
         DownloadedList.SelectedItem = null;
+        _syncingReleases = true;
+        ReleaseList.SelectedItem = null;
         if (sel is not null)
         {
             var downloads = TrainerDownload.ListDownloaded(sel.Key);
@@ -568,13 +576,23 @@ public partial class MainWindow : Window
                 DownloadedList.SelectedItem = downloads[0];
                 _selectedRelease = downloads[0].Release;
                 _downloadedTrainerDir = downloads[0].Dir;
+                ReleaseList.SelectedItem = Model.Releases.FirstOrDefault(r =>
+                    r.DownloadUrl == downloads[0].Release.DownloadUrl);
             }
         }
+        _syncingReleases = false;
         _syncingDownloaded = false;
         PrimaryActionButton.Content = "Search";
         PopulatePrefixDetails(sel);
+        UpdateSectionHints();
         UpdateReleaseSelection();
         UpdateActionButtons();
+    }
+
+    void UpdateSectionHints()
+    {
+        ReleasesEmpty.IsVisible = Model.Releases.Count == 0;
+        DownloadedEmpty.IsVisible = Model.Downloaded.Count == 0;
     }
 
     /// <summary>Read-only prefix diagnostics for the selected row. Never installs, never writes.</summary>
@@ -582,8 +600,8 @@ public partial class MainWindow : Window
     {
         PrefixPath.Text = "—";
         ProtonPath.Text = "—";
-        DotNetIndicator.Text = "—";
-        VcIndicator.Text = "—";
+        SetIndicator(DotNetIndicator, "—");
+        SetIndicator(VcIndicator, "—");
         PrefixDiag.Text = "";
         if (sel is null) return;
         try
@@ -644,12 +662,19 @@ public partial class MainWindow : Window
 
     void ApplyRuntimeStatus(RuntimeStatus status)
     {
-        DotNetIndicator.Text = status.Unknown ? "unknown" : status.DotNetReady ? "present" : "missing";
-        VcIndicator.Text = status.Unknown ? "unknown" : status.VcReady ? "present" : "missing";
+        SetIndicator(DotNetIndicator, status.Unknown ? "unknown" : status.DotNetReady ? "present" : "missing");
+        SetIndicator(VcIndicator, status.Unknown ? "unknown" : status.VcReady ? "present" : "missing");
         if (status.Missing.Count > 0)
             PrefixDiag.Text = $"Missing: {string.Join(", ", status.Missing)}.";
         else if (status.Unknown)
             PrefixDiag.Text = status.UnknownReason ?? "Registry unreadable.";
+    }
+
+    static void SetIndicator(TextBlock indicator, string text)
+    {
+        indicator.Text = text;
+        indicator.Classes.Set("ok", text == "present");
+        indicator.Classes.Set("attention", text == "missing");
     }
 
     void UpdateReleaseSelection()
@@ -710,8 +735,6 @@ public partial class MainWindow : Window
     {
         FooterStatus.Text = text;
         FooterStatus.Classes.Set("attention", attention);
-        StatusLine.Text = text;
-        StatusLine.Classes.Set("attention", attention);
     }
 
     // ---- Input handlers ----
@@ -728,6 +751,12 @@ public partial class MainWindow : Window
             // Escape cancels the pending selection, keeping every cached choice available.
             _selectedRelease = null;
             _downloadedTrainerDir = null;
+            _syncingReleases = true;
+            ReleaseList.SelectedItem = null;
+            _syncingReleases = false;
+            _syncingDownloaded = true;
+            DownloadedList.SelectedItem = null;
+            _syncingDownloaded = false;
             UpdateReleaseSelection();
             e.Handled = true;
         }
@@ -764,18 +793,33 @@ public partial class MainWindow : Window
         {
             _selectedRelease = download.Release;
             _downloadedTrainerDir = download.Dir;
+            _syncingReleases = true;
+            ReleaseList.SelectedItem = Model.Releases.FirstOrDefault(r =>
+                r.DownloadUrl == download.Release.DownloadUrl);
+            _syncingReleases = false;
             UpdateReleaseSelection();
         }
     }
 
-    private void OnReleaseChecked(object? sender, RoutedEventArgs e)
+    private void OnReleaseSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (_busy || sender is not RadioButton { DataContext: Release release }) return;
+        if (_syncingReleases || _busy) return;
         if (Model.Selected is not { } game) return;
+        if (ReleaseList.SelectedItem is not Release release) return;
         _selectedRelease = release;
         var dir = TrainerDownload.TrainerDir(game.Key, release.DownloadUrl);
         _downloadedTrainerDir = TrainerDownload.IsCachedComplete(dir) ? dir : null;
+        _syncingDownloaded = true;
+        DownloadedList.SelectedItem = Model.Downloaded.FirstOrDefault(d =>
+            d.Release.DownloadUrl == release.DownloadUrl);
+        _syncingDownloaded = false;
         UpdateReleaseSelection();
+    }
+
+    private void OnTogglePrefixDetails(object? sender, RoutedEventArgs e)
+    {
+        PrefixDetailsBody.IsVisible = !PrefixDetailsBody.IsVisible;
+        PrefixDetailsToggle.Content = PrefixDetailsBody.IsVisible ? "Hide prefix details" : "Prefix details";
     }
 
     private void OnOpenFlingPage(object sender, RoutedEventArgs e) => OpenFlingPage();

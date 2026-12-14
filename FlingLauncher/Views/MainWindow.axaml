@@ -2,119 +2,155 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="FlingLauncher.Views.MainWindow"
         Title="FLiNG Launcher"
-        Width="1040" Height="680"
-        MinWidth="760" MinHeight="540">
-  <Grid RowDefinitions="Auto,*,Auto" Margin="0" Background="{DynamicResource ThemeBackgroundBrush}">
+        Width="1120" Height="720"
+        MinWidth="860" MinHeight="580">
+  <Grid RowDefinitions="Auto,*,Auto" Background="{DynamicResource ThemeBackgroundBrush}">
 
-    <!-- Header: game name + compact action strip -->
-    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="16,12,16,8">
-      <StackPanel Grid.Column="0" Spacing="4">
-        <TextBlock Classes="h1" x:Name="GameHeading" Text="Library" />
-        <TextBlock Classes="muted" x:Name="GameSubheading" Text="Local games and Steam join the same workbench." />
-      </StackPanel>
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
-        <Button x:Name="RefreshLibraryButton" Content="Refresh library" Click="OnRefreshLibrary" />
-        <Button x:Name="AddGameButton" Content="Add game" Click="OnAddGame" />
-      </StackPanel>
-    </Grid>
+    <!-- Top bar -->
+    <Border Grid.Row="0" Background="#141F2A" BorderBrush="#26394B" BorderThickness="0,0,0,1" Padding="20,13">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Grid.Column="0" Spacing="2">
+          <TextBlock Text="FLiNG Launcher" FontSize="15" FontWeight="SemiBold" />
+          <TextBlock Classes="muted" FontSize="12" Text="Trainer workbench for Steam and local games" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button x:Name="RefreshLibraryButton" Classes="ghost" Content="Refresh library" Click="OnRefreshLibrary" />
+          <Button x:Name="AddGameButton" Content="Add game" Click="OnAddGame" />
+        </StackPanel>
+      </Grid>
+    </Border>
 
     <!-- Body: rail + detail -->
-    <Grid Grid.Row="1" ColumnDefinitions="280,*" Margin="16,0,16,8">
+    <Grid Grid.Row="1" ColumnDefinitions="296,*" Margin="20,18,20,14">
 
-      <!-- Rail: independently scrolling, grouped Local then Steam -->
-      <Border Grid.Column="0" Background="{DynamicResource ThemeSurfaceBrush}" CornerRadius="4"
-              Padding="0" Margin="0,0,8,0">
-        <ListBox x:Name="GameRail" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected, Mode=OneWay}"
-                 Padding="4">
-          <ListBox.ItemTemplate>
-            <DataTemplate>
-              <StackPanel Spacing="2" Margin="4,4">
-                <TextBlock Text="{Binding Name}" FontWeight="Medium" TextWrapping="Wrap"
-                           TextTrimming="CharacterEllipsis" />
-                <TextBlock Classes="muted" Text="{Binding Kind}" FontSize="12" />
-              </StackPanel>
-            </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
+      <!-- Rail -->
+      <Border Grid.Column="0" Background="#1B2836" BorderBrush="#2A3E52" BorderThickness="1"
+              CornerRadius="12" Padding="10" Margin="0,0,16,0">
+        <Grid RowDefinitions="Auto,*">
+          <StackPanel Grid.Row="0" Spacing="2" Margin="8,6,8,10">
+            <TextBlock Classes="section" Text="Games" />
+            <TextBlock Classes="muted" FontSize="12" Text="Steam, local and Faugus entries" />
+          </StackPanel>
+          <ListBox Grid.Row="1" x:Name="GameRail" ItemsSource="{Binding Rows}"
+                   SelectedItem="{Binding Selected, Mode=OneWay}">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Spacing="2">
+                  <TextBlock Text="{Binding Name}" FontSize="14" TextWrapping="Wrap"
+                             TextTrimming="CharacterEllipsis" />
+                  <TextBlock Classes="muted" Text="{Binding Kind}" FontSize="12" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
       </Border>
 
       <!-- Detail pane -->
-      <ScrollViewer Grid.Column="1" x:Name="DetailScroll">
-        <StackPanel x:Name="DetailPane" Spacing="8" Margin="8,0,0,0">
+      <ScrollViewer Grid.Column="1" x:Name="DetailScroll" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel x:Name="DetailPane" Spacing="16" Margin="0,0,4,0">
 
-          <!-- Signature strip: game + release named together, one primary action -->
-          <Border Background="{DynamicResource ThemeSurfaceBrush}" CornerRadius="4" Padding="12,10">
-            <StackPanel Spacing="8">
+          <StackPanel Spacing="3">
+            <TextBlock Classes="h1" x:Name="GameHeading" Text="Library" />
+            <TextBlock Classes="muted" x:Name="GameSubheading"
+                       Text="Add a local game or import from Faugus." TextWrapping="Wrap" />
+          </StackPanel>
+
+          <!-- Action strip: game + release named together, one primary action -->
+          <Border Background="#1E2C3A" BorderBrush="#2C4257" BorderThickness="1" CornerRadius="12" Padding="16">
+            <StackPanel Spacing="12">
               <TextBlock x:Name="SignatureLine" Text="Choose a game, search FLiNG, pick a release."
-                         TextWrapping="Wrap" FontWeight="Medium" />
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button x:Name="PrimaryActionButton" Content="Download" FontWeight="SemiBold" Click="OnPrimaryAction" />
-                <Button x:Name="StartButton" Content="Start game" Click="OnStartGame" />
-                <Button x:Name="PreparePrefixButton" Content="Prepare prefix" Click="OnPreparePrefix" />
-                <Button x:Name="SecondaryActionButton" Content="Open FLiNG page" Click="OnOpenFlingPage" />
-              </StackPanel>
-              <ProgressBar x:Name="WorkProgress" IsIndeterminate="True" IsVisible="False" Height="4" />
+                         TextWrapping="Wrap" FontWeight="SemiBold" />
+              <WrapPanel Orientation="Horizontal">
+                <Button x:Name="PrimaryActionButton" Classes="primary" Content="Search"
+                        Click="OnPrimaryAction" Margin="0,0,8,8" />
+                <Button x:Name="StartButton" Content="Start game" Click="OnStartGame" Margin="0,0,8,8" />
+                <Button x:Name="PreparePrefixButton" Content="Prepare prefix" Click="OnPreparePrefix" Margin="0,0,8,8" />
+                <Button x:Name="SecondaryActionButton" Classes="ghost" Content="Open FLiNG page"
+                        Click="OnOpenFlingPage" Margin="0,0,8,8" />
+              </WrapPanel>
+              <ProgressBar x:Name="WorkProgress" IsIndeterminate="True" IsVisible="False" Height="3" />
             </StackPanel>
           </Border>
 
-          <!-- Search + releases -->
+          <!-- Search -->
           <StackPanel Spacing="8">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <TextBox x:Name="SearchBox" Width="320" PlaceholderText="Search FLiNG trainers"
+            <TextBlock Classes="muted" FontSize="12" Text="Search FLiNG" />
+            <Grid ColumnDefinitions="*,Auto,Auto">
+              <TextBox Grid.Column="0" x:Name="SearchBox" PlaceholderText="Search FLiNG trainers…"
                        Text="{Binding SearchText, Mode=TwoWay}" />
-              <Button x:Name="SearchButton" Content="Search FLiNG" Click="OnSearch" />
-              <Button x:Name="RefreshCatalogButton" Content="Refresh FLiNG catalogue" Click="OnRefreshCatalog" />
-            </StackPanel>
-            <SelectableTextBlock Classes="muted" x:Name="StatusLine" Text="{Binding StatusLine}"
-                       TextWrapping="Wrap" />
-            <ItemsControl x:Name="ReleaseList" ItemsSource="{Binding Releases}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <RadioButton GroupName="releases" Content="{Binding Label}"
-                               Click="OnReleaseChecked"
-                               HorizontalContentAlignment="Left"
-                               Padding="8,6" Margin="0,0,0,4" MinWidth="200" />
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <TextBlock Classes="muted" Text="Downloaded" />
-            <ListBox x:Name="DownloadedList" ItemsSource="{Binding Downloaded}" MaxHeight="140"
-                     SelectionChanged="OnDownloadedSelectionChanged">
-              <ListBox.ItemTemplate>
-                <DataTemplate>
-                  <TextBlock Text="{Binding Record.Label}" TextWrapping="Wrap" />
-                </DataTemplate>
-              </ListBox.ItemTemplate>
-            </ListBox>
+              <Button Grid.Column="1" x:Name="SearchButton" Content="Search FLiNG"
+                      Click="OnSearch" Margin="8,0,0,0" />
+              <Button Grid.Column="2" x:Name="RefreshCatalogButton" Classes="ghost"
+                      Content="Refresh catalogue" Click="OnRefreshCatalog" Margin="8,0,0,0" />
+            </Grid>
           </StackPanel>
 
-          <!-- Prefix details expander -->
-          <Expander x:Name="PrefixDetails" Header="Prefix details" HorizontalAlignment="Stretch">
-            <StackPanel Spacing="8" Margin="0,8">
-              <StackPanel Orientation="Horizontal" Spacing="16">
-                <TextBlock Classes="muted" Text="Prefix" />
-                <TextBlock x:Name="PrefixPath" Text="—" TextWrapping="Wrap" />
-              </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="16">
-                <TextBlock Classes="muted" Text="Proton" />
-                <TextBlock x:Name="ProtonPath" Text="—" TextWrapping="Wrap" />
-              </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="16">
-                <TextBlock Classes="muted" Text=".NET 4.8" />
-                <TextBlock x:Name="DotNetIndicator" Text="—" />
-              </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="16">
-                <TextBlock Classes="muted" Text="VC++ 2022" />
-                <TextBlock x:Name="VcIndicator" Text="—" />
-              </StackPanel>
-              <SelectableTextBlock Classes="muted" x:Name="PrefixDiag" Text="" TextWrapping="Wrap" />
+          <!-- Releases + Downloaded -->
+          <Border Background="#1B2836" BorderBrush="#26394B" BorderThickness="1" CornerRadius="12" Padding="16">
+            <StackPanel Spacing="10">
+              <TextBlock Classes="section" Text="Releases" />
+              <ListBox x:Name="ReleaseList" ItemsSource="{Binding Releases}" MaxHeight="196"
+                       SelectionChanged="OnReleaseSelectionChanged">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <TextBlock x:Name="ReleasesEmpty" Classes="muted" FontSize="12"
+                         Text="Search FLiNG to list releases for the selected game." TextWrapping="Wrap" />
+
+              <Border Height="1" Background="#26394B" Margin="0,4" />
+
+              <TextBlock Classes="section" Text="Downloaded" />
+              <ListBox x:Name="DownloadedList" ItemsSource="{Binding Downloaded}" MaxHeight="140"
+                       SelectionChanged="OnDownloadedSelectionChanged">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <TextBlock Text="{Binding Record.Label}" TextWrapping="Wrap" />
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <TextBlock x:Name="DownloadedEmpty" Classes="muted" FontSize="12"
+                         Text="No downloaded trainers for this game yet." TextWrapping="Wrap" />
             </StackPanel>
-          </Expander>
+          </Border>
+
+          <!-- Prefix details -->
+          <Border x:Name="PrefixDetails" Background="#1B2836" BorderBrush="#26394B"
+                  BorderThickness="1" CornerRadius="12">
+            <StackPanel>
+              <Button x:Name="PrefixDetailsToggle" Classes="ghost" Content="Prefix details"
+                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                      Padding="16,12" CornerRadius="12" Click="OnTogglePrefixDetails" />
+              <Border x:Name="PrefixDetailsBody" IsVisible="False" BorderBrush="#26394B"
+                      BorderThickness="0,1,0,0" Padding="16,14">
+                <StackPanel Spacing="10">
+                  <Grid ColumnDefinitions="132,*" RowDefinitions="Auto,Auto,Auto,Auto">
+                    <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted" FontSize="12" Text="Prefix" Margin="0,0,0,8" />
+                    <SelectableTextBlock Grid.Row="0" Grid.Column="1" x:Name="PrefixPath" Text="—"
+                                         TextWrapping="Wrap" Margin="0,0,0,8" />
+                    <TextBlock Grid.Row="1" Grid.Column="0" Classes="muted" FontSize="12" Text="Proton" Margin="0,0,0,8" />
+                    <SelectableTextBlock Grid.Row="1" Grid.Column="1" x:Name="ProtonPath" Text="—"
+                                         TextWrapping="Wrap" Margin="0,0,0,8" />
+                    <TextBlock Grid.Row="2" Grid.Column="0" Classes="muted" FontSize="12" Text=".NET 4.8" Margin="0,0,0,8" />
+                    <TextBlock Grid.Row="2" Grid.Column="1" x:Name="DotNetIndicator" Classes="status" Text="—" Margin="0,0,0,8" />
+                    <TextBlock Grid.Row="3" Grid.Column="0" Classes="muted" FontSize="12" Text="VC++ 2022" />
+                    <TextBlock Grid.Row="3" Grid.Column="1" x:Name="VcIndicator" Classes="status" Text="—" />
+                  </Grid>
+                  <SelectableTextBlock Classes="muted" x:Name="PrefixDiag" Text="" TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </Border>
         </StackPanel>
       </ScrollViewer>
     </Grid>
 
-    <!-- Footer status -->
-    <SelectableTextBlock Grid.Row="2" Classes="muted" x:Name="FooterStatus" Margin="16,4,16,8" Text="" TextWrapping="Wrap" />
+    <!-- Status bar -->
+    <Border Grid.Row="2" Background="#141F2A" BorderBrush="#26394B" BorderThickness="0,1,0,0" Padding="20,9">
+      <SelectableTextBlock x:Name="FooterStatus" Classes="muted" FontSize="12" Text="" TextWrapping="Wrap" />
+    </Border>
   </Grid>
 </Window>
