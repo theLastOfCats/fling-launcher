@@ -20,30 +20,33 @@ Independent desktop workbench for Linux and Windows for finding, verifying, and 
 ## Build, Run, and Test
 
 ```bash
-# Run tests (offline, headless Avalonia — 200 tests)
+# Run tests (offline, headless Avalonia — 204 tests)
 dotnet test
 
 # Run the desktop app
 dotnet run --project FlingLauncher
 
-# Headless JSON CLI (no X11 required; used by the SteamOS Decky plugin)
-dotnet run --project FlingLauncher -- --cli version
-dotnet run --project FlingLauncher -- --cli games
-dotnet run --project FlingLauncher -- --cli status --appid 1332010
-dotnet run --project FlingLauncher -- --cli search --query "Stray"
-dotnet run --project FlingLauncher -- --cli releases --slug stray-trainer
-dotnet run --project FlingLauncher -- --cli run --appid 1332010 --confirm
+# Standalone headless JSON CLI (no GUI/X11/Skia dependencies)
+dotnet run --project FlingLauncher.Cli -- version
+dotnet run --project FlingLauncher.Cli -- games
+dotnet run --project FlingLauncher.Cli -- status --appid 1332010
+dotnet run --project FlingLauncher.Cli -- search --query "Stray"
+dotnet run --project FlingLauncher.Cli -- releases --slug stray-trainer
+dotnet run --project FlingLauncher.Cli -- run --appid 1332010 --confirm
 
 # Release build
 dotnet build -c Release
 
-# NativeAOT Linux x86_64 binary (requires clang/ld; outputs to FlingLauncher/bin/Release/net10.0/linux-x64/publish/)
+# NativeAOT Linux x86_64 desktop GUI (outputs to FlingLauncher/bin/Release/net10.0/linux-x64/publish/)
 dotnet publish FlingLauncher/FlingLauncher.csproj -c Release -r linux-x64
+
+# NativeAOT Linux x86_64 standalone CLI — true single-file binary with zero .so dependencies
+dotnet publish FlingLauncher.Cli/FlingLauncher.Cli.csproj -c Release -r linux-x64
 ```
 
 ### SteamOS / Steam Deck (Decky Loader)
 
-A thin Quick Access Menu plugin lives in [`decky-plugin/`](decky-plugin/README.md). It detects the running Steam game in Gaming Mode and delegates all search, download verification, runtime checks, and trainer launch calls to `FlingLauncher --cli`.
+A thin Quick Access Menu plugin lives in [`decky-plugin/`](decky-plugin/README.md). Prebuilt release archives (`fling-launcher-decky-<version>.zip`) bundle the frontend, `main.py`, and the standalone GUI-less `fling-launcher-cli` NativeAOT binary and can be installed directly via Decky Loader's **Install Plugin from ZIP** option.
 
 ### Wayland / XWayland note
 
@@ -67,9 +70,12 @@ Offline single-player games only. FLiNG Launcher never modifies or bypasses anti
 ## Release Artifacts
 
 Prebuilt NativeAOT releases are published on [GitHub Releases](https://github.com/theLastOfCats/fling-launcher/releases):
-- `FlingLauncher-<version>-x86_64.AppImage` — single-file Linux x86_64 executable (`chmod +x` and run; no .NET Runtime required)
-- `fling-launcher-<version>-linux-x64.tar.gz` — portable Linux x86_64 NativeAOT archive
-- `fling-launcher-<version>-win-x64.zip` — portable Windows x64 NativeAOT archive (`FlingLauncher.exe`)
+- `FlingLauncher-<version>-x86_64.AppImage` — single-file Linux x86_64 GUI executable (`chmod +x` and run; no .NET Runtime required)
+- `fling-launcher-<version>-linux-x64.tar.gz` — portable Linux x86_64 GUI NativeAOT archive
+- `fling-launcher-cli-<version>-linux-x64.tar.gz` — standalone headless Linux x86_64 CLI (`fling-launcher-cli`, single binary with zero GUI/`.so` dependencies)
+- `fling-launcher-<version>-win-x64.zip` — portable Windows x64 GUI NativeAOT archive (`FlingLauncher.exe`)
+- `fling-launcher-cli-<version>-win-x64.zip` — standalone headless Windows x64 CLI (`fling-launcher-cli.exe`, single binary with zero GUI/`.dll` dependencies)
+- `fling-launcher-decky-<version>.zip` — ready-to-install SteamOS Decky Loader plugin package (bundles `fling-launcher-cli`)
 - `SHA256SUMS.txt` — SHA-256 checksums for all artifacts
 
 ## License

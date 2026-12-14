@@ -9,20 +9,22 @@
     <RootNamespace>FlingLauncher</RootNamespace>
     <Version>0.1.0</Version>
     <Product>FLiNG Launcher</Product>
-    <Description>Independent FLiNG standalone trainer workbench for Linux (Steam/Proton, UMU, Faugus, and local Wine prefixes).</Description>
+    <Description>Independent FLiNG standalone trainer workbench for Linux and Windows (Steam/Proton, UMU, Faugus, and local Wine prefixes).</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryType>git</RepositoryType>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <PublishAot>true</PublishAot>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.2.0" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
-    <PackageReference Include="HtmlAgilityPack" Version="1.12.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FlingLauncher.Core\FlingLauncher.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>

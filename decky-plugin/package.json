@@ -6,11 +6,12 @@
   "type": "module",
   "scripts": {
     "build": "rollup -c",
+    "typecheck": "tsc --noEmit",
     "watch": "rollup -c -w"
   },
   "dependencies": {
-    "@decky/api": "^1.0.0",
-    "@decky/ui": "^4.0.0"
+    "@decky/api": "^1.2.0",
+    "@decky/ui": "^5.0.2"
   },
   "devDependencies": {
     "@decky/rollup": "^1.0.0",

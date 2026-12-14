@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>FlingLauncher.Core</AssemblyName>
+    <RootNamespace>FlingLauncher</RootNamespace>
+    <Version>0.1.0</Version>
+    <Product>FLiNG Launcher</Product>
+    <Description>Core discovery, FLiNG catalog/download verification, prefix management, and headless CLI engine for FLiNG Launcher.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryType>git</RepositoryType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="HtmlAgilityPack" Version="1.12.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="FlingLauncher" />
+    <InternalsVisibleTo Include="FlingLauncher.Cli" />
+    <InternalsVisibleTo Include="FlingLauncher.Tests" />
+  </ItemGroup>
+
+</Project>

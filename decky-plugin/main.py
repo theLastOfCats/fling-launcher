@@ -9,12 +9,15 @@ import decky
 
 class Plugin:
     """Thin Decky Loader backend delegating all discovery, validation, download and
-    launch logic to the FlingLauncher NativeAOT binary (--cli JSON mode)."""
+    launch logic to the standalone fling-launcher-cli (or FlingLauncher --cli) NativeAOT binary."""
 
     def _find_binary(self) -> str | None:
         candidates = [
+            os.path.join(decky.DECKY_PLUGIN_DIR, "bin", "fling-launcher-cli"),
             os.path.join(decky.DECKY_PLUGIN_DIR, "bin", "FlingLauncher"),
+            os.path.expanduser("~/Applications/fling-launcher-cli"),
             os.path.expanduser("~/Applications/FlingLauncher"),
+            shutil.which("fling-launcher-cli") or "",
             shutil.which("FlingLauncher") or "",
         ]
         for path in candidates:
@@ -28,9 +31,9 @@ class Plugin:
             return {
                 "ok": False,
                 "error": (
-                    "FlingLauncher binary not found. Place the NativeAOT binary in "
-                    f"{os.path.join(decky.DECKY_PLUGIN_DIR, 'bin', 'FlingLauncher')} "
-                    "or ~/Applications/FlingLauncher."
+                    "fling-launcher-cli binary not found. Place it in "
+                    f"{os.path.join(decky.DECKY_PLUGIN_DIR, 'bin', 'fling-launcher-cli')} "
+                    "or ~/Applications/fling-launcher-cli."
                 ),
             }
 

@@ -1,4 +1,6 @@
 <Solution>
+  <Project Path="FlingLauncher.Cli/FlingLauncher.Cli.csproj" />
+  <Project Path="FlingLauncher.Core/FlingLauncher.Core.csproj" />
   <Project Path="FlingLauncher.Tests/FlingLauncher.Tests.csproj" />
   <Project Path="FlingLauncher/FlingLauncher.csproj" />
 </Solution>

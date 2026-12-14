@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using FlingLauncher.Linux;
@@ -100,7 +101,18 @@ public sealed record CliDeleteResponse(
 /// Designed for SteamOS / Decky Loader integration and scripting; never initializes Avalonia or X11.</summary>
 public static class CliRunner
 {
-    public const string AppVersion = "0.1.0";
+    public static string AppVersion { get; } = ResolveAppVersion();
+
+    private static string ResolveAppVersion()
+    {
+        var raw = (Assembly.GetEntryAssembly() ?? typeof(CliRunner).Assembly)
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+            ?.InformationalVersion;
+        if (string.IsNullOrWhiteSpace(raw))
+            return "0.1.0";
+        var plus = raw.IndexOf('+');
+        return plus > 0 ? raw[..plus] : raw;
+    }
 
     public static int Run(string[] args, TextWriter? stdout = null, HttpClient? httpClient = null) =>
         RunAsync(args, stdout ?? Console.Out, httpClient).GetAwaiter().GetResult();

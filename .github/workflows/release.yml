@@ -28,7 +28,7 @@ jobs:
         run: dotnet test -c Release
 
   package-linux-x64:
-    name: NativeAOT Package (Linux x64 + AppImage)
+    name: NativeAOT Package (Linux x64 GUI + CLI + AppImage)
     needs: test
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
@@ -59,34 +59,58 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
-      - name: Publish NativeAOT (linux-x64)
+      - name: Publish NativeAOT GUI & CLI (linux-x64)
         run: |
           dotnet publish FlingLauncher/FlingLauncher.csproj \
             -c Release \
             -r linux-x64 \
             -p:Version="${{ steps.meta.outputs.version }}"
 
-      - name: Build tarball and AppImage
+          dotnet publish FlingLauncher.Cli/FlingLauncher.Cli.csproj \
+            -c Release \
+            -r linux-x64 \
+            -p:Version="${{ steps.meta.outputs.version }}"
+
+      - name: Smoke-test standalone CLI binary
+        run: |
+          CLI_DIR="FlingLauncher.Cli/bin/Release/net10.0/linux-x64/publish"
+          if compgen -G "$CLI_DIR/*.so" >/dev/null; then
+            echo "Unexpected shared libraries in standalone CLI publish output:" >&2
+            ls -la "$CLI_DIR" >&2
+            exit 1
+          fi
+          "$CLI_DIR/fling-launcher-cli" version
+          "$CLI_DIR/fling-launcher-cli" --cli version
+
+      - name: Build GUI tarball, AppImage, and standalone CLI tarball
         run: |
           VERSION="${{ steps.meta.outputs.version }}"
-          PUBLISH_DIR="FlingLauncher/bin/Release/net10.0/linux-x64/publish"
+          GUI_DIR="FlingLauncher/bin/Release/net10.0/linux-x64/publish"
+          CLI_DIR="FlingLauncher.Cli/bin/Release/net10.0/linux-x64/publish"
           mkdir -p artifacts
 
-          # 1. Portable tar.gz
+          # 1. Portable GUI tar.gz
           STAGE="dist/fling-launcher-${VERSION}-linux-x64"
           mkdir -p "$STAGE"
-          cp "$PUBLISH_DIR/FlingLauncher" "$STAGE/"
-          cp "$PUBLISH_DIR"/lib*.so "$STAGE/"
+          cp "$GUI_DIR/FlingLauncher" "$STAGE/"
+          cp "$GUI_DIR"/lib*.so "$STAGE/"
           cp README.md LICENSE "$STAGE/"
           chmod +x "$STAGE/FlingLauncher"
-          ARCHIVE="fling-launcher-${VERSION}-linux-x64.tar.gz"
-          tar -C dist -czf "artifacts/${ARCHIVE}" "fling-launcher-${VERSION}-linux-x64"
+          tar -C dist -czf "artifacts/fling-launcher-${VERSION}-linux-x64.tar.gz" "fling-launcher-${VERSION}-linux-x64"
 
-          # 2. Single-file AppImage
+          # 2. Standalone headless CLI tar.gz (zero GUI / .so dependencies)
+          CLI_STAGE="dist/fling-launcher-cli-${VERSION}-linux-x64"
+          mkdir -p "$CLI_STAGE"
+          cp "$CLI_DIR/fling-launcher-cli" "$CLI_STAGE/"
+          cp README.md LICENSE "$CLI_STAGE/"
+          chmod +x "$CLI_STAGE/fling-launcher-cli"
+          tar -C dist -czf "artifacts/fling-launcher-cli-${VERSION}-linux-x64.tar.gz" "fling-launcher-cli-${VERSION}-linux-x64"
+
+          # 3. Single-file GUI AppImage
           APPDIR="dist/FlingLauncher.AppDir"
           mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/icons/hicolor/scalable/apps"
-          cp "$PUBLISH_DIR/FlingLauncher" "$APPDIR/usr/bin/"
-          cp "$PUBLISH_DIR"/lib*.so "$APPDIR/usr/bin/"
+          cp "$GUI_DIR/FlingLauncher" "$APPDIR/usr/bin/"
+          cp "$GUI_DIR"/lib*.so "$APPDIR/usr/bin/"
           chmod +x "$APPDIR/usr/bin/FlingLauncher"
           cp packaging/fling-launcher.desktop "$APPDIR/fling-launcher.desktop"
           cp packaging/fling-launcher.svg "$APPDIR/fling-launcher.svg"
@@ -103,8 +127,7 @@ jobs:
           curl -fsSL -o appimagetool-x86_64.AppImage \
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool-x86_64.AppImage
-          APPIMAGE="FlingLauncher-${VERSION}-x86_64.AppImage"
-          ARCH=x86_64 ./appimagetool-x86_64.AppImage --appimage-extract-and-run "$APPDIR" "artifacts/${APPIMAGE}"
+          ARCH=x86_64 ./appimagetool-x86_64.AppImage --appimage-extract-and-run "$APPDIR" "artifacts/FlingLauncher-${VERSION}-x86_64.AppImage"
           ls -lh artifacts/
 
       - name: Upload Linux workflow artifacts
@@ -113,8 +136,83 @@ jobs:
           name: fling-launcher-${{ steps.meta.outputs.tag }}-linux-x64
           path: artifacts/*
 
+  package-decky-plugin:
+    name: Decky Loader Plugin (SteamOS zip)
+    needs: package-linux-x64
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: "decky-plugin/package-lock.json"
+
+      - name: Resolve version
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            VERSION="${TAG#v}"
+          else
+            TAG="dev-${GITHUB_SHA::7}"
+            VERSION="0.1.0-dev.${GITHUB_SHA::7}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and verify Decky frontend & Python backend
+        run: |
+          python3 -m py_compile decky-plugin/main.py
+          npm --prefix decky-plugin ci
+          npm --prefix decky-plugin run typecheck
+          npm --prefix decky-plugin run build
+
+      - name: Download standalone Linux CLI artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: fling-launcher-${{ steps.meta.outputs.tag }}-linux-x64
+          path: downloaded-linux
+
+      - name: Assemble Decky plugin zip
+        run: |
+          VERSION="${{ steps.meta.outputs.version }}"
+          PLUGIN_ROOT="dist/decky/FLiNG-Launcher"
+          mkdir -p "$PLUGIN_ROOT/bin" "$PLUGIN_ROOT/dist" artifacts
+
+          tar -xzf "downloaded-linux/fling-launcher-cli-${VERSION}-linux-x64.tar.gz" -C dist/
+          cp "dist/fling-launcher-cli-${VERSION}-linux-x64/fling-launcher-cli" "$PLUGIN_ROOT/bin/fling-launcher-cli"
+          chmod +x "$PLUGIN_ROOT/bin/fling-launcher-cli"
+
+          cp decky-plugin/plugin.json "$PLUGIN_ROOT/"
+          cp decky-plugin/main.py "$PLUGIN_ROOT/"
+          cp decky-plugin/README.md "$PLUGIN_ROOT/"
+          cp LICENSE "$PLUGIN_ROOT/"
+          cp -r decky-plugin/dist/* "$PLUGIN_ROOT/dist/"
+
+          node -e '
+            const fs = require("fs");
+            const pkg = JSON.parse(fs.readFileSync("decky-plugin/package.json", "utf8"));
+            pkg.version = process.argv[1];
+            fs.writeFileSync(process.argv[2], JSON.stringify(pkg, null, 2) + "\n");
+          ' "$VERSION" "$PLUGIN_ROOT/package.json"
+
+          (cd dist/decky && zip -r "../../artifacts/fling-launcher-decky-${VERSION}.zip" FLiNG-Launcher)
+          unzip -l "artifacts/fling-launcher-decky-${VERSION}.zip"
+          ls -lh artifacts/
+
+      - name: Upload Decky plugin artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fling-launcher-${{ steps.meta.outputs.tag }}-decky
+          path: artifacts/*
+
   package-win-x64:
-    name: NativeAOT Package (Windows x64)
+    name: NativeAOT Package (Windows x64 GUI + CLI)
     needs: test
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: windows-2022
@@ -142,7 +240,7 @@ jobs:
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-      - name: Publish NativeAOT (win-x64)
+      - name: Publish NativeAOT GUI & CLI (win-x64)
         shell: pwsh
         run: |
           dotnet publish FlingLauncher/FlingLauncher.csproj `
@@ -150,18 +248,45 @@ jobs:
             -r win-x64 `
             -p:Version="${{ steps.meta.outputs.version }}"
 
-      - name: Create Windows zip archive
+          dotnet publish FlingLauncher.Cli/FlingLauncher.Cli.csproj `
+            -c Release `
+            -r win-x64 `
+            -p:Version="${{ steps.meta.outputs.version }}"
+
+      - name: Smoke-test standalone CLI binary
+        shell: pwsh
+        run: |
+          $cliDir = "FlingLauncher.Cli/bin/Release/net10.0/win-x64/publish"
+          $dlls = Get-ChildItem "$cliDir/*.dll" -ErrorAction SilentlyContinue
+          if ($dlls) {
+            Write-Error "Unexpected DLLs in standalone CLI publish output: $($dlls.Name -join ', ')"
+            exit 1
+          }
+          & "$cliDir/fling-launcher-cli.exe" version
+          & "$cliDir/fling-launcher-cli.exe" --cli version
+
+      - name: Create Windows GUI and CLI zip archives
         shell: pwsh
         run: |
           $version = "${{ steps.meta.outputs.version }}"
-          $publish = "FlingLauncher/bin/Release/net10.0/win-x64/publish"
-          $stage = "dist/fling-launcher-$version-win-x64"
-          New-Item -ItemType Directory -Force -Path $stage, "artifacts" | Out-Null
-          Copy-Item "$publish/FlingLauncher.exe" $stage
-          Copy-Item "$publish/*.dll" $stage -ErrorAction SilentlyContinue
-          Copy-Item "README.md", "LICENSE" $stage
-          $archive = "artifacts/fling-launcher-$version-win-x64.zip"
-          Compress-Archive -Path $stage -DestinationPath $archive -Force
+          $guiPublish = "FlingLauncher/bin/Release/net10.0/win-x64/publish"
+          $cliPublish = "FlingLauncher.Cli/bin/Release/net10.0/win-x64/publish"
+
+          # 1. Desktop GUI zip
+          $guiStage = "dist/fling-launcher-$version-win-x64"
+          New-Item -ItemType Directory -Force -Path $guiStage, "artifacts" | Out-Null
+          Copy-Item "$guiPublish/FlingLauncher.exe" $guiStage
+          Copy-Item "$guiPublish/*.dll" $guiStage -ErrorAction SilentlyContinue
+          Copy-Item "README.md", "LICENSE" $guiStage
+          Compress-Archive -Path $guiStage -DestinationPath "artifacts/fling-launcher-$version-win-x64.zip" -Force
+
+          # 2. Standalone headless CLI zip (single .exe, zero DLLs)
+          $cliStage = "dist/fling-launcher-cli-$version-win-x64"
+          New-Item -ItemType Directory -Force -Path $cliStage | Out-Null
+          Copy-Item "$cliPublish/fling-launcher-cli.exe" $cliStage
+          Copy-Item "README.md", "LICENSE" $cliStage
+          Compress-Archive -Path $cliStage -DestinationPath "artifacts/fling-launcher-cli-$version-win-x64.zip" -Force
+
           Get-ChildItem artifacts/
 
       - name: Upload Windows workflow artifacts
@@ -172,7 +297,7 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release
-    needs: [package-linux-x64, package-win-x64]
+    needs: [package-linux-x64, package-win-x64, package-decky-plugin]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     steps:

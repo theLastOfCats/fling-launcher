@@ -22,6 +22,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\FlingLauncher.Core\FlingLauncher.Core.csproj" />
+    <ProjectReference Include="..\FlingLauncher.Cli\FlingLauncher.Cli.csproj" />
     <ProjectReference Include="..\FlingLauncher\FlingLauncher.csproj" />
   </ItemGroup>
 
