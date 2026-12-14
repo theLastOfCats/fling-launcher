@@ -96,7 +96,12 @@ public class PrefixOrchestrationTests : IDisposable
         Assert.Contains(installStage, stages);
         Assert.Contains(restoreStage, stages);
         Assert.True(stages.IndexOf(installStage) < stages.IndexOf(restoreStage));
-        Assert.Contains("Verifying runtimes…", stages);
+        var waitStage = "Waiting for wineserver to exit…";
+        var verifyStage = "Verifying runtimes…";
+        Assert.Contains(waitStage, stages);
+        Assert.Contains(verifyStage, stages);
+        Assert.True(stages.IndexOf(restoreStage) < stages.IndexOf(waitStage));
+        Assert.True(stages.IndexOf(waitStage) < stages.IndexOf(verifyStage));
         var verbs = runner.Calls.Select(c => string.Join(' ', c.Arguments)).ToList();
         Assert.Contains("", verbs); // umu-run init
         Assert.Contains("winecfg /v", verbs);
@@ -211,6 +216,12 @@ public class PrefixOrchestrationTests : IDisposable
         Assert.Contains(restoreStage, stages);
         Assert.True(stages.IndexOf(backupStage) < stages.IndexOf(installStage));
         Assert.True(stages.IndexOf(installStage) < stages.IndexOf(restoreStage));
+        var waitStage = "Waiting for wineserver to exit…";
+        var verifyStage = "Verifying runtimes…";
+        Assert.Contains(waitStage, stages);
+        Assert.Contains(verifyStage, stages);
+        Assert.True(stages.IndexOf(restoreStage) < stages.IndexOf(waitStage));
+        Assert.True(stages.IndexOf(waitStage) < stages.IndexOf(verifyStage));
         Assert.NotNull(outcome.BackupPath);
         Assert.True(Directory.Exists(Path.Combine(outcome.BackupPath!, "pfx")));
         var joinedCalls = runner.Calls.Select(c => string.Join(' ', c.Arguments)).ToList();

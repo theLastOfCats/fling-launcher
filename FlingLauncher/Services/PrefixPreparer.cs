@@ -196,6 +196,24 @@ public static class PrefixPreparer
     static string Tail(string text, int limit = 1200) =>
         text.Length <= limit ? text : text[^limit..];
 
+    /// <summary>Waits for any wineserver claiming the prefix to exit (optional runner-based wait first,
+    /// then polling IsPrefixInUse up to ~15 s) so the registry is flushed before verification.</summary>
+    static async Task<bool> WaitForPrefixIdleAsync(string prefixCanonical, IProcessRunner? runner = null,
+        ProcessSpec? waitSpec = null, int timeoutMs = 15000, CancellationToken ct = default)
+    {
+        if (runner is not null && waitSpec is not null)
+        {
+            try { await runner.RunAsync(waitSpec, ct).ConfigureAwait(false); } catch { /* best effort */ }
+        }
+        var deadline = DateTime.UtcNow + TimeSpan.FromMilliseconds(timeoutMs);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (!IsPrefixInUse(prefixCanonical)) return true;
+            await Task.Delay(200, ct).ConfigureAwait(false);
+        }
+        return !IsPrefixInUse(prefixCanonical);
+    }
+
     /// <summary>Effective Windows version from `winecfg /v`: the last nonempty output line must be a
     /// whitelisted token after trimming CR/outer whitespace. Wine/Proton warnings may precede it; an
     /// unrecognized last line fails before installing.</summary>
@@ -271,6 +289,9 @@ public static class PrefixPreparer
             if (rrc != 0)
                 return new PrepareOutcome(false,
                     $"Installer succeeded but restoring Windows version '{version}' failed (exit {rrc}): {Tail(rout)}");
+            progress?.Invoke("Waiting for wineserver to exit…");
+            if (!await WaitForPrefixIdleAsync(canonical, ct: ct).ConfigureAwait(false))
+                return new PrepareOutcome(false, "A wineserver is still running on this prefix; close it and verify again.");
             progress?.Invoke("Verifying runtimes…");
             var after = ProtonRuntime.ReadRuntimeStatus(canonical);
             if (!after.Ready)
@@ -411,6 +432,11 @@ public static class PrefixPreparer
                 return new PrepareOutcome(false,
                     $"Installer succeeded but restoring Windows version '{version}' failed (exit {rrc}): {Tail(rout)}",
                     backupTarget);
+            progress?.Invoke("Waiting for wineserver to exit…");
+            if (!await WaitForPrefixIdleAsync(pfx, runner, Scoped(ProtontricksWaitWineserver(game.AppId)),
+                    ct: ct).ConfigureAwait(false))
+                return new PrepareOutcome(false,
+                    "A wineserver is still running on this prefix; close it and verify again.", backupTarget);
             progress?.Invoke("Verifying runtimes…");
             var after = ProtonRuntime.ReadRuntimeStatus(pfx);
             if (!after.Ready)
