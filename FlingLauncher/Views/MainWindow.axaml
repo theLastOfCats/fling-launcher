@@ -53,6 +53,7 @@
                 <Button x:Name="PreparePrefixButton" Content="Prepare prefix" Click="OnPreparePrefix" />
                 <Button x:Name="SecondaryActionButton" Content="Open FLiNG page" Click="OnOpenFlingPage" />
               </StackPanel>
+              <ProgressBar x:Name="WorkProgress" IsIndeterminate="True" IsVisible="False" Height="4" />
             </StackPanel>
           </Border>
 

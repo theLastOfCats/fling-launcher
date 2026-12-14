@@ -166,6 +166,11 @@ public class WorkbenchUiTests
             Assert.Equal("Run trainer", primary.Content);
             Assert.NotNull(window.FindControl<Button>("StartButton"));
             Assert.NotNull(window.FindControl<Button>("PreparePrefixButton"));
+            var prefixPath = window.FindControl<TextBlock>("PrefixPath");
+            var prefixDiag = window.FindControl<TextBlock>("PrefixDiag");
+            Assert.NotNull(prefixPath);
+            Assert.Equal(prefix, prefixPath.Text);
+            Assert.DoesNotContain("No runtime profile assigned", prefixDiag?.Text ?? "", StringComparison.Ordinal);
 
             // Clicking Run trainer must go through target resolution, not the old stub message.
             primary!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

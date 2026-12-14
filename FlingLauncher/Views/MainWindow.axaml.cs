@@ -493,13 +493,23 @@ public partial class MainWindow : Window
             if (!await ConfirmDialog.AskAsync(this, "Prepare prefix", summary, "Install"))
                 return;
             _busy = true;
+            WorkProgress.IsVisible = true;
+            PreparePrefixButton.Content = "Preparing…";
             UpdateActionButtons();
             SetStatus($"Preparing prefix ({string.Join(", ", missing)})…");
+            void Report(string stage)
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (Model.Selected?.Key == row.Key)
+                        SetStatus(stage);
+                });
+            }
             var runner = new RealProcessRunner();
             PrefixPreparer.PrepareOutcome outcome = steamGame is not null
                 ? await PrefixPreparer.PrepareSteamAsync(steamGame,
-                    SteamDiscovery.DefaultSteamRoot() ?? steamGame.SteamRoot, runner)
-                : await PrefixPreparer.PrepareLocalAsync(profile!, runner);
+                    SteamDiscovery.DefaultSteamRoot() ?? steamGame.SteamRoot, runner, Report)
+                : await PrefixPreparer.PrepareLocalAsync(profile!, runner, Report);
             SetStatus(outcome.Message + (outcome.BackupPath is null ? "" : $" Backup: {outcome.BackupPath}"),
                 attention: !outcome.Ok);
             PopulatePrefixDetails(row);
@@ -512,6 +522,8 @@ public partial class MainWindow : Window
         finally
         {
             _busy = false;
+            WorkProgress.IsVisible = false;
+            PreparePrefixButton.Content = "Prepare prefix";
             UpdateActionButtons();
         }
     }
@@ -581,7 +593,10 @@ public partial class MainWindow : Window
             {
                 case GameId.Local localId:
                 {
-                    var profile = Model.Profiles.FirstOrDefault(p => p.Id == localId.Id);
+                    var localGame = _store.LocalGames.FirstOrDefault(g => g.Id == localId.Id);
+                    var profile = localGame is null
+                        ? null
+                        : _store.Profiles.FirstOrDefault(p => p.Id == localGame.ProfileId);
                     if (profile is null)
                     {
                         PrefixDiag.Text = "No runtime profile assigned; choose one under Add game.";

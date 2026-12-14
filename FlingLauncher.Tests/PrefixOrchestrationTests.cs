@@ -87,9 +87,16 @@ public class PrefixOrchestrationTests : IDisposable
             return (0, "");
         };
 
-        var outcome = await PrefixPreparer.PrepareLocalAsync(profile, runner);
+        var stages = new List<string>();
+        var outcome = await PrefixPreparer.PrepareLocalAsync(profile, runner, stages.Add);
 
         Assert.True(outcome.Ok, outcome.Message);
+        var installStage = "Installing missing runtimes (vcrun2022, dotnet48)…";
+        var restoreStage = "Restoring Windows version 'win10'…";
+        Assert.Contains(installStage, stages);
+        Assert.Contains(restoreStage, stages);
+        Assert.True(stages.IndexOf(installStage) < stages.IndexOf(restoreStage));
+        Assert.Contains("Verifying runtimes…", stages);
         var verbs = runner.Calls.Select(c => string.Join(' ', c.Arguments)).ToList();
         Assert.Contains("", verbs); // umu-run init
         Assert.Contains("winecfg /v", verbs);
@@ -192,9 +199,18 @@ public class PrefixOrchestrationTests : IDisposable
             return (0, "");
         };
 
-        var outcome = await PrefixPreparer.PrepareSteamAsync(game, game.SteamRoot, runner);
+        var stages = new List<string>();
+        var outcome = await PrefixPreparer.PrepareSteamAsync(game, game.SteamRoot, runner, stages.Add);
 
         Assert.True(outcome.Ok, outcome.Message);
+        var backupStage = "Backing up prefix…";
+        var installStage = "Installing missing runtimes (vcrun2022, dotnet48) via protontricks…";
+        var restoreStage = "Restoring Windows version 'win10'…";
+        Assert.Contains(backupStage, stages);
+        Assert.Contains(installStage, stages);
+        Assert.Contains(restoreStage, stages);
+        Assert.True(stages.IndexOf(backupStage) < stages.IndexOf(installStage));
+        Assert.True(stages.IndexOf(installStage) < stages.IndexOf(restoreStage));
         Assert.NotNull(outcome.BackupPath);
         Assert.True(Directory.Exists(Path.Combine(outcome.BackupPath!, "pfx")));
         var joinedCalls = runner.Calls.Select(c => string.Join(' ', c.Arguments)).ToList();
