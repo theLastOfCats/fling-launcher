@@ -14,7 +14,7 @@ public sealed class ConfirmDialog : Window
         Width = 540;
         SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        var text = new TextBlock
+        var text = new SelectableTextBlock
         {
             Text = message,
             TextWrapping = TextWrapping.Wrap,

@@ -65,7 +65,7 @@
               <Button x:Name="SearchButton" Content="Search FLiNG" Click="OnSearch" />
               <Button x:Name="RefreshCatalogButton" Content="Refresh FLiNG catalogue" Click="OnRefreshCatalog" />
             </StackPanel>
-            <TextBlock Classes="muted" x:Name="StatusLine" Text="{Binding StatusLine}"
+            <SelectableTextBlock Classes="muted" x:Name="StatusLine" Text="{Binding StatusLine}"
                        TextWrapping="Wrap" />
             <ItemsControl x:Name="ReleaseList" ItemsSource="{Binding Releases}">
               <ItemsControl.ItemTemplate>
@@ -107,7 +107,7 @@
                 <TextBlock Classes="muted" Text="VC++ 2022" />
                 <TextBlock x:Name="VcIndicator" Text="—" />
               </StackPanel>
-              <TextBlock Classes="muted" x:Name="PrefixDiag" Text="" TextWrapping="Wrap" />
+              <SelectableTextBlock Classes="muted" x:Name="PrefixDiag" Text="" TextWrapping="Wrap" />
             </StackPanel>
           </Expander>
         </StackPanel>
@@ -115,6 +115,6 @@
     </Grid>
 
     <!-- Footer status -->
-    <TextBlock Grid.Row="2" Classes="muted" x:Name="FooterStatus" Margin="16,4,16,8" Text="" TextWrapping="Wrap" />
+    <SelectableTextBlock Grid.Row="2" Classes="muted" x:Name="FooterStatus" Margin="16,4,16,8" Text="" TextWrapping="Wrap" />
   </Grid>
 </Window>
