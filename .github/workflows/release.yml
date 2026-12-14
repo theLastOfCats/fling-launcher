@@ -131,7 +131,7 @@ jobs:
           ls -lh artifacts/
 
       - name: Upload Linux workflow artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fling-launcher-${{ steps.meta.outputs.tag }}-linux-x64
           path: artifacts/*
@@ -206,7 +206,7 @@ jobs:
           ls -lh artifacts/
 
       - name: Upload Decky plugin artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fling-launcher-${{ steps.meta.outputs.tag }}-decky
           path: artifacts/*
@@ -290,7 +290,7 @@ jobs:
           Get-ChildItem artifacts/
 
       - name: Upload Windows workflow artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fling-launcher-${{ steps.meta.outputs.tag }}-win-x64
           path: artifacts/*
