@@ -10,6 +10,7 @@
     <Version>0.1.0</Version>
     <Product>FLiNG Launcher</Product>
     <Description>Independent FLiNG standalone trainer workbench for Linux (Steam/Proton, UMU, Faugus, and local Wine prefixes).</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryType>git</RepositoryType>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <PublishAot>true</PublishAot>

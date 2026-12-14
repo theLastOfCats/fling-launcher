@@ -28,7 +28,7 @@ jobs:
         run: dotnet test -c Release
 
   package-linux-x64:
-    name: NativeAOT Package (Linux x64)
+    name: NativeAOT Package (Linux x64 + AppImage)
     needs: test
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
@@ -36,10 +36,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install NativeAOT prerequisites
+      - name: Install NativeAOT & AppImage prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang zlib1g-dev
+          sudo apt-get install -y --no-install-recommends clang zlib1g-dev desktop-file-utils
 
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v4
@@ -66,20 +66,48 @@ jobs:
             -r linux-x64 \
             -p:Version="${{ steps.meta.outputs.version }}"
 
-      - name: Create release tarball and checksums
+      - name: Build tarball and AppImage
         run: |
           VERSION="${{ steps.meta.outputs.version }}"
-          STAGE="dist/fling-launcher-${VERSION}-linux-x64"
           PUBLISH_DIR="FlingLauncher/bin/Release/net10.0/linux-x64/publish"
+          mkdir -p artifacts
+
+          # 1. Portable tar.gz
+          STAGE="dist/fling-launcher-${VERSION}-linux-x64"
           mkdir -p "$STAGE"
           cp "$PUBLISH_DIR/FlingLauncher" "$STAGE/"
           cp "$PUBLISH_DIR"/lib*.so "$STAGE/"
-          cp README.md "$STAGE/"
+          cp README.md LICENSE "$STAGE/"
           chmod +x "$STAGE/FlingLauncher"
-          mkdir -p artifacts
           ARCHIVE="fling-launcher-${VERSION}-linux-x64.tar.gz"
           tar -C dist -czf "artifacts/${ARCHIVE}" "fling-launcher-${VERSION}-linux-x64"
-          (cd artifacts && sha256sum "${ARCHIVE}" > SHA256SUMS.txt)
+
+          # 2. Single-file AppImage
+          APPDIR="dist/FlingLauncher.AppDir"
+          mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/icons/hicolor/scalable/apps"
+          cp "$PUBLISH_DIR/FlingLauncher" "$APPDIR/usr/bin/"
+          cp "$PUBLISH_DIR"/lib*.so "$APPDIR/usr/bin/"
+          chmod +x "$APPDIR/usr/bin/FlingLauncher"
+          cp packaging/fling-launcher.desktop "$APPDIR/fling-launcher.desktop"
+          cp packaging/fling-launcher.svg "$APPDIR/fling-launcher.svg"
+          cp packaging/fling-launcher.svg "$APPDIR/usr/share/icons/hicolor/scalable/apps/fling-launcher.svg"
+          ln -sf fling-launcher.svg "$APPDIR/.DirIcon"
+          cat <<'EOF' > "$APPDIR/AppRun"
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          export LD_LIBRARY_PATH="$HERE/usr/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          exec "$HERE/usr/bin/FlingLauncher" "$@"
+          EOF
+          chmod +x "$APPDIR/AppRun"
+
+          curl -fsSL -o appimagetool-x86_64.AppImage \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool-x86_64.AppImage
+          APPIMAGE="FlingLauncher-${VERSION}-x86_64.AppImage"
+          ARCH=x86_64 ./appimagetool-x86_64.AppImage --appimage-extract-and-run "$APPDIR" "artifacts/${APPIMAGE}"
+
+          # 3. Checksums
+          (cd artifacts && sha256sum "${APPIMAGE}" "${ARCHIVE}" > SHA256SUMS.txt)
           ls -lh artifacts/
 
       - name: Upload workflow artifacts

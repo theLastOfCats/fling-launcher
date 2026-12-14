@@ -52,3 +52,15 @@ XAUTHORITY=$(ls -t "$XDG_RUNTIME_DIR"/*auth* 2>/dev/null | head -n1) dotnet run 
 ## Scope
 
 Offline single-player games only. FLiNG Launcher never modifies or bypasses anti-cheat or DRM, never runs trainers automatically on download, and reminds users that Proton is not a security sandbox before every trainer launch.
+
+## Release Artifacts
+
+Prebuilt Linux x86_64 NativeAOT releases are published on [GitHub Releases](https://github.com/theLastOfCats/fling-launcher/releases):
+- `FlingLauncher-<version>-x86_64.AppImage` — single-file executable (`chmod +x` and run; no .NET Runtime required)
+- `fling-launcher-<version>-linux-x64.tar.gz` — portable NativeAOT directory archive
+- `SHA256SUMS.txt` — SHA-256 checksums
+
+## License
+
+[MIT](LICENSE)
+

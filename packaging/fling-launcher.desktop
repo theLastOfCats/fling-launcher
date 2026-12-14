@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=FLiNG Launcher
+Comment=Independent FLiNG standalone trainer workbench for Linux
+Exec=FlingLauncher
+Icon=fling-launcher
+Categories=Game;Utility;
+Terminal=false
+StartupWMClass=FlingLauncher
