@@ -12,4 +12,10 @@ TestResults/
 *.coveragexml
 dist/
 artifacts/
+decky-plugin/node_modules/
+decky-plugin/dist/
+decky-plugin/bin/
+decky-plugin/__pycache__/
+
+
 

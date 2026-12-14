@@ -1,0 +1,22 @@
+{
+  "name": "fling-launcher-decky",
+  "version": "0.1.0",
+  "description": "Thin Decky Loader frontend for FLiNG Launcher NativeAOT CLI",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "rollup -c",
+    "watch": "rollup -c -w"
+  },
+  "dependencies": {
+    "@decky/api": "^1.0.0",
+    "@decky/ui": "^4.0.0"
+  },
+  "devDependencies": {
+    "@decky/rollup": "^1.0.0",
+    "@types/react": "^18.2.0",
+    "react": "^18.2.0",
+    "rollup": "^4.18.0",
+    "typescript": "^5.5.0"
+  }
+}

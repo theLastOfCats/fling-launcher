@@ -21,11 +21,19 @@ Independent Linux desktop workbench for finding, verifying, and running FLiNG st
 ## Build, Run, and Test
 
 ```bash
-# Run tests (offline, headless Avalonia — 195 tests)
+# Run tests (offline, headless Avalonia — 200 tests)
 dotnet test
 
 # Run the desktop app
 dotnet run --project FlingLauncher
+
+# Headless JSON CLI (no X11 required; used by the SteamOS Decky plugin)
+dotnet run --project FlingLauncher -- --cli version
+dotnet run --project FlingLauncher -- --cli games
+dotnet run --project FlingLauncher -- --cli status --appid 1332010
+dotnet run --project FlingLauncher -- --cli search --query "Stray"
+dotnet run --project FlingLauncher -- --cli releases --slug stray-trainer
+dotnet run --project FlingLauncher -- --cli run --appid 1332010 --confirm
 
 # Release build
 dotnet build -c Release
@@ -33,6 +41,10 @@ dotnet build -c Release
 # NativeAOT Linux x86_64 binary (requires clang/ld; outputs to FlingLauncher/bin/Release/net10.0/linux-x64/publish/)
 dotnet publish FlingLauncher/FlingLauncher.csproj -c Release -r linux-x64
 ```
+
+### SteamOS / Steam Deck (Decky Loader)
+
+A thin Quick Access Menu plugin lives in [`decky-plugin/`](decky-plugin/README.md). It detects the running Steam game in Gaming Mode and delegates all search, download verification, runtime checks, and trainer launch calls to `FlingLauncher --cli`.
 
 ### Wayland / XWayland note
 
