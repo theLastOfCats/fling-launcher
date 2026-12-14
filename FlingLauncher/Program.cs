@@ -1,8 +1,5 @@
 using Avalonia;
-using System.Runtime.Versioning;
 using FlingLauncher.Cli;
-
-[assembly: SupportedOSPlatform("linux")]
 
 namespace FlingLauncher;
 

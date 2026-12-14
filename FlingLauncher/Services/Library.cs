@@ -78,17 +78,33 @@ public static class Library
         public LibraryReadException(string message, Exception? inner = null) : base(message, inner) { }
     }
 
-    public static string ConfigDir =>
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData) is string c && c != ""
-            ? Path.Combine(c, "fling-launcher")
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "fling-launcher");
+    public static string ConfigDir
+    {
+        get
+        {
+            var xdg = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+            if (!string.IsNullOrWhiteSpace(xdg))
+                return Path.Combine(xdg, "fling-launcher");
+            return Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData) is string c && c != ""
+                ? Path.Combine(c, "fling-launcher")
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "fling-launcher");
+        }
+    }
 
     public static string ConfigFile => Path.Combine(ConfigDir, "library.json");
 
-    public static string DataDir =>
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) is string d && d != ""
-            ? Path.Combine(d, "fling-launcher")
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share", "fling-launcher");
+    public static string DataDir
+    {
+        get
+        {
+            var xdg = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+            if (!string.IsNullOrWhiteSpace(xdg))
+                return Path.Combine(xdg, "fling-launcher");
+            return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) is string d && d != ""
+                ? Path.Combine(d, "fling-launcher")
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share", "fling-launcher");
+        }
+    }
 
     /// <summary>Exact app-owned prefix root for a profile; never a user-selected outside path.</summary>
     public static string OwnedPrefixRoot(Guid profileId) =>

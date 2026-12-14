@@ -24,7 +24,7 @@
           </Border>
           <StackPanel Spacing="1" VerticalAlignment="Center">
             <TextBlock Text="FLiNG Launcher" FontSize="15" FontWeight="SemiBold" />
-            <TextBlock Classes="muted" FontSize="11.5" Text="Linux trainer workbench" />
+            <TextBlock x:Name="AppSubtitle" Classes="muted" FontSize="11.5" Text="Linux trainer workbench" />
           </StackPanel>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -198,7 +198,7 @@
                             StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round" />
                     </Grid>
                   </Border>
-                  <TextBlock Text="Prefix" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  <TextBlock x:Name="StepPrefixTitle" Text="Prefix" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
                 </StackPanel>
                 <TextBlock x:Name="StepPrefixSub" Classes="muted" FontSize="11.5"
                            Text="Check runtimes" TextTrimming="CharacterEllipsis" Margin="25,0,0,0" />
@@ -383,18 +383,18 @@
                   CornerRadius="10" Padding="18">
             <StackPanel Spacing="14">
               <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Grid.Column="0" Classes="section" Text="Prefix &amp; runtimes" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="0" x:Name="PrefixSectionHeading" Classes="section" Text="Prefix &amp; runtimes" VerticalAlignment="Center" />
                 <Border Grid.Column="1" x:Name="PrefixReadinessBadge" Classes="pill" IsVisible="False">
                   <TextBlock x:Name="PrefixReadinessText" Classes="status" />
                 </Border>
               </Grid>
 
               <Grid ColumnDefinitions="112,*" RowDefinitions="Auto,Auto,Auto,Auto">
-                <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted" FontSize="12" Text="Prefix"
+                <TextBlock Grid.Row="0" Grid.Column="0" x:Name="PrefixPathLabel" Classes="muted" FontSize="12" Text="Prefix"
                            VerticalAlignment="Center" Margin="0,0,0,10" />
                 <SelectableTextBlock Grid.Row="0" Grid.Column="1" x:Name="PrefixPath" Classes="mono" Text="—"
                                      TextWrapping="Wrap" Margin="0,0,0,10" />
-                <TextBlock Grid.Row="1" Grid.Column="0" Classes="muted" FontSize="12" Text="Proton"
+                <TextBlock Grid.Row="1" Grid.Column="0" x:Name="ProtonPathLabel" Classes="muted" FontSize="12" Text="Proton"
                            VerticalAlignment="Center" Margin="0,0,0,10" />
                 <SelectableTextBlock Grid.Row="1" Grid.Column="1" x:Name="ProtonPath" Classes="mono" Text="—"
                                      TextWrapping="Wrap" Margin="0,0,0,10" />

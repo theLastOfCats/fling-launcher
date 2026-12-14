@@ -9,10 +9,13 @@ public static class PrefixLock
     static string StateDirectory()
     {
         var xdg = Environment.GetEnvironmentVariable("XDG_STATE_HOME");
-        var root = !string.IsNullOrWhiteSpace(xdg)
-            ? xdg
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "state");
-        var dir = Path.Combine(root, "fling-launcher");
+        string dir;
+        if (!string.IsNullOrWhiteSpace(xdg))
+            dir = Path.Combine(xdg, "fling-launcher");
+        else if (OperatingSystem.IsWindows())
+            dir = Path.Combine(Library.DataDir, "state");
+        else
+            dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "state", "fling-launcher");
         Directory.CreateDirectory(dir);
         return dir;
     }
@@ -70,6 +73,36 @@ public static class RunningTargetResolver
     {
         yield return Path.Combine(protonDir, "files", "bin", "wineserver");
         yield return Path.Combine(protonDir, "dist", "bin", "wineserver");
+    }
+
+    /// <summary>Resolves a live native Windows Steam game by checking for a running process inside its install directory.</summary>
+    public static RunningTarget ResolveWindowsSteam(SteamGame game)
+    {
+        var pid = FlingLauncher.Windows.WindowsPlatform.FindRunningProcessUnder(game.InstallDir)
+            ?? throw new ResolutionException($"Start {game.Name} in Steam first: no running game process found in its install directory.");
+        return new RunningTarget
+        {
+            PrefixCanonical = game.InstallDir,
+            ProtonDir = "",
+            WineserverPid = pid,
+            SteamAppId = game.AppId,
+        };
+    }
+
+    /// <summary>Resolves a live native Windows local game by matching its executable (or running alias).</summary>
+    public static RunningTarget ResolveWindowsLocal(LocalGame game)
+    {
+        var exes = string.IsNullOrWhiteSpace(game.RunningExe)
+            ? new[] { game.GameExe }
+            : new[] { game.RunningExe, game.GameExe };
+        var pid = FlingLauncher.Windows.WindowsPlatform.FindRunningExe(exes)
+            ?? throw new ResolutionException($"Start {game.Name} first: its executable is not currently running.");
+        return new RunningTarget
+        {
+            PrefixCanonical = Path.GetDirectoryName(game.GameExe) ?? "",
+            ProtonDir = "",
+            WineserverPid = pid,
+        };
     }
 
     /// <summary>Resolves the running target for a Steam game: exact AppID, standard compatdata prefix,

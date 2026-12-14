@@ -13,11 +13,25 @@ public sealed record SteamScan
 /// Hand-rolled VDF reading: quoted strings and integers, no external dependency.</summary>
 public static class SteamDiscovery
 {
-    /// <summary>Canonical Steam client root: $STEAM_DIR wins; else $XDG_DATA_HOME/Steam (~/.local/share/Steam), else ~/.steam/steam.</summary>
+    /// <summary>Canonical Steam client root: $STEAM_DIR wins; on Windows checks registry + Program Files;
+    /// on Linux checks $XDG_DATA_HOME/Steam (~/.local/share/Steam) then ~/.steam/steam.</summary>
     public static string? DefaultSteamRoot()
     {
         var steamDir = Environment.GetEnvironmentVariable("STEAM_DIR");
         if (!string.IsNullOrWhiteSpace(steamDir) && Directory.Exists(steamDir)) return steamDir;
+
+        if (OperatingSystem.IsWindows())
+        {
+            var regPath = FlingLauncher.Windows.WindowsPlatform.ReadSteamPathFromRegistry();
+            if (!string.IsNullOrWhiteSpace(regPath) && Directory.Exists(regPath)) return regPath;
+            var winCandidates = new[]
+            {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Steam"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Steam"),
+            };
+            return winCandidates.FirstOrDefault(p => !string.IsNullOrWhiteSpace(p) && Directory.Exists(p));
+        }
+
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var candidates = new[]
         {

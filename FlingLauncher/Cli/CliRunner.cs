@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using FlingLauncher.Linux;
 using FlingLauncher.Services;
+using FlingLauncher.Windows;
 
 namespace FlingLauncher.Cli;
 
@@ -155,7 +156,9 @@ public static class CliRunner
         {
             var key = new GameId.Steam(game.AppId).DiskKey;
             var hasTrainer = TrainerDownload.ListDownloaded(key).Count > 0;
-            var prefixReady = ProtonRuntime.ReadRuntimeStatus(game.WinePrefix).Ready;
+            var prefixReady = OperatingSystem.IsWindows()
+                ? WindowsPlatform.ReadWindowsRuntimeStatus().Ready
+                : ProtonRuntime.ReadRuntimeStatus(game.WinePrefix).Ready;
             var running = TryResolveSteam(game) is not null;
             list.Add(new CliGameSummary(key, "Steam", game.AppId, game.Name, hasTrainer, prefixReady, running));
         }
@@ -164,8 +167,12 @@ public static class CliRunner
             var key = new GameId.Local(game.Id).DiskKey;
             var profile = store.Profiles.FirstOrDefault(p => p.Id == game.ProfileId);
             var hasTrainer = TrainerDownload.ListDownloaded(key).Count > 0;
-            var prefixReady = profile is not null && ProtonRuntime.ReadRuntimeStatus(profile.PrefixRoot).Ready;
-            var running = profile is not null && TryResolveLocal(game, profile) is not null;
+            var prefixReady = OperatingSystem.IsWindows()
+                ? WindowsPlatform.ReadWindowsRuntimeStatus().Ready
+                : (profile is not null && ProtonRuntime.ReadRuntimeStatus(profile.PrefixRoot).Ready);
+            var running = OperatingSystem.IsWindows()
+                ? TryResolveWindowsLocal(game) is not null
+                : (profile is not null && TryResolveLocal(game, profile) is not null);
             list.Add(new CliGameSummary(key, "Local", null, game.Name, hasTrainer, prefixReady, running));
         }
 
@@ -179,8 +186,12 @@ public static class CliRunner
         if (game is null) return WriteError(stdout, $"Steam AppID {appId} is not installed in discovered Steam libraries.");
 
         var key = new GameId.Steam(appId).DiskKey;
-        var runtime = ProtonRuntime.ReadRuntimeStatus(game.WinePrefix);
-        var protonDir = PrefixPreparer.ProtonDirFromConfigInfo(game.CompatData) ?? "";
+        var runtime = OperatingSystem.IsWindows()
+            ? WindowsPlatform.ReadWindowsRuntimeStatus()
+            : ProtonRuntime.ReadRuntimeStatus(game.WinePrefix);
+        var protonDir = OperatingSystem.IsWindows()
+            ? ""
+            : (PrefixPreparer.ProtonDirFromConfigInfo(game.CompatData) ?? "");
         var target = TryResolveSteam(game);
         var downloaded = TrainerDownload.ListDownloaded(key)
             .Select(d => new CliDownloadedItem(d.Dir, d.Record.Label, d.Record.PageUrl, d.Record.DownloadUrl, d.Record.Sha256))
@@ -195,7 +206,7 @@ public static class CliRunner
             Running: target is not null,
             WineserverPid: target?.WineserverPid,
             Prefix: new CliPrefixInfo(
-                Path: game.WinePrefix,
+                Path: OperatingSystem.IsWindows() ? "Windows (native)" : game.WinePrefix,
                 ProtonDir: protonDir,
                 Ready: runtime.Ready,
                 Unknown: runtime.Unknown,
@@ -324,6 +335,21 @@ public static class CliRunner
         if (!TrainerDownload.TryReadRunnable(gameKey, trainerDir, out var record, out _, out var trainerErr))
             return WriteError(stdout, trainerErr);
 
+        var trainerExe = Path.Combine(trainerDir, "trainer.exe");
+        if (OperatingSystem.IsWindows())
+        {
+            var winTarget = RunningTargetResolver.ResolveWindowsSteam(game);
+            var winRuntime = WindowsPlatform.ReadWindowsRuntimeStatus();
+            if (!winRuntime.Ready && !winRuntime.Unknown)
+                return WriteError(stdout, $"System is missing {string.Join(", ", winRuntime.Missing)}.");
+            var winSpec = GameLaunch.WindowsTrainerCommand(trainerExe, game.InstallDir);
+            using var winProc = Process.Start(winSpec.ToStartInfo())
+                ?? throw new InvalidOperationException($"Could not start '{winSpec.Executable}'.");
+            return WriteOk(stdout,
+                new CliRunResponse(true, winProc.Id, trainerExe, record!.Label, winTarget.PrefixCanonical),
+                FlingJsonContext.Default.CliRunResponse);
+        }
+
         var target = RunningTargetResolver.ResolveSteam(game);
         using var prefixLock = PrefixLock.Acquire(target.PrefixCanonical);
 
@@ -338,7 +364,6 @@ public static class CliRunner
         if (!runtime.Ready)
             return WriteError(stdout, $"Prefix is missing {string.Join(", ", runtime.Missing)}. Prepare the prefix first.");
 
-        var trainerExe = Path.Combine(trainerDir, "trainer.exe");
         var steamRoot = SteamDiscovery.DefaultSteamRoot() ?? game.SteamRoot;
         var spec = GameLaunch.SteamTrainerCommand(trainerExe, game, target, steamRoot);
         var psi = spec.ToStartInfo();
@@ -368,7 +393,18 @@ public static class CliRunner
 
     static RunningTarget? TryResolveSteam(SteamGame game)
     {
-        try { return RunningTargetResolver.ResolveSteam(game); }
+        try
+        {
+            return OperatingSystem.IsWindows()
+                ? RunningTargetResolver.ResolveWindowsSteam(game)
+                : RunningTargetResolver.ResolveSteam(game);
+        }
+        catch { return null; }
+    }
+
+    static RunningTarget? TryResolveWindowsLocal(LocalGame game)
+    {
+        try { return RunningTargetResolver.ResolveWindowsLocal(game); }
         catch { return null; }
     }
 

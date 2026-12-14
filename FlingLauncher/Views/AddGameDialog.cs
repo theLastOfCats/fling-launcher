@@ -50,13 +50,14 @@ public sealed class AddGameDialog : Window
     public AddGameDialog(LibraryStore store, IReadOnlyList<(string Name, string Path)>? installedProtons = null)
     {
         _store = store;
-        _installedProtons = installedProtons ?? PrefixPreparer.DiscoverInstalledProtons();
+        _installedProtons = installedProtons
+            ?? (OperatingSystem.IsWindows() ? [] : PrefixPreparer.DiscoverInstalledProtons());
 
         Title = "Add local game";
         Width = 610;
-        Height = 740;
+        Height = OperatingSystem.IsWindows() ? 390 : 740;
         MinWidth = 480;
-        MinHeight = 520;
+        MinHeight = OperatingSystem.IsWindows() ? 350 : 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
         _advancedChevronClosed = MakeChevron("M 4,2 L 8.5,6 L 4,10", visible: true);
@@ -100,7 +101,9 @@ public sealed class AddGameDialog : Window
         headerStack.Children.Add(new TextBlock { Text = "Add local game", FontSize = 17, FontWeight = FontWeight.SemiBold });
         headerStack.Children.Add(new TextBlock
         {
-            Text = "Register a Windows executable and pair it with a Wine/Proton prefix.",
+            Text = OperatingSystem.IsWindows()
+                ? "Register a local Windows game executable."
+                : "Register a Windows executable and pair it with a Wine/Proton prefix.",
             Classes = { "muted" },
             FontSize = 12.5,
             TextWrapping = TextWrapping.Wrap,
@@ -211,6 +214,7 @@ public sealed class AddGameDialog : Window
 
         prefixStack.Children.Add(_newProfilePanel);
         var prefixCard = Card(prefixStack);
+        prefixCard.IsVisible = !OperatingSystem.IsWindows();
 
         // Error banner (hidden when empty)
         _errorBanner.Child = _error;
@@ -468,6 +472,20 @@ public sealed class AddGameDialog : Window
                     Fail($"Running EXE: {runError}");
                     return;
                 }
+            }
+
+            if (OperatingSystem.IsWindows())
+            {
+                _store.LocalGames.Add(new LocalGame
+                {
+                    Id = Guid.NewGuid(),
+                    Name = name,
+                    GameExe = exe,
+                    RunningExe = running,
+                    ProfileId = Guid.Empty,
+                });
+                Close(_store);
+                return;
             }
 
             PrefixProfile profile;

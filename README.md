@@ -1,22 +1,21 @@
 # FLiNG Launcher
 
-Independent Linux desktop workbench for finding, verifying, and running FLiNG standalone trainers alongside offline single-player games in Wine/Proton prefixes. Not affiliated with FLiNG or LaLa.
+Independent desktop workbench for Linux and Windows for finding, verifying, and running FLiNG standalone trainers alongside offline single-player games. Not affiliated with FLiNG or LaLa.
 
 ## Features
 
-- **Mixed library discovery:** installed Steam games (`libraryfolders.vdf` + `appmanifest_*.acf`), Faugus Launcher entries (`games.json`), and manually registered local `.exe` games with file/folder pickers and installed Proton discovery.
-- **4-step guided flow:** `1. Trainer` → `2. Prefix` → `3. Game` → `4. Run trainer` with clickable step switching, automatic next-step selection, and live running-game detection.
+- **Mixed library discovery:** installed Steam games (`libraryfolders.vdf` + `appmanifest_*.acf`), Faugus Launcher entries on Linux (`games.json`), and manually registered local `.exe` games with file/folder pickers and installed Proton discovery on Linux.
+- **4-step guided flow:** `1. Trainer` → `2. Prefix / Runtimes` → `3. Game` → `4. Run trainer` with clickable step switching, automatic next-step selection, and live running-game detection.
 - **Verified FLiNG downloads:** searches `flingtrainer.com`'s public A–Z catalogue and file-list endpoint with strict origin, redirect, size, ZIP-entry (no encryption/traversal/symlinks, single `.exe`), PE-header, and SHA-256 verification before atomic caching.
-- **Protected prefix setup:** reads `system.reg` for .NET 4.8 (`Release >= 528040`) and VC++ 2022 (`Minor >= 30`, x64 + x86), backs up existing prefixes (`pre-setup-*` via `cp -a --reflink=auto`), installs only missing verbs (`vcrun2022`, `dotnet48`) via `protontricks` (Steam) or `umu-run winetricks` (local/Faugus), restores the effective Windows version, and verifies after wineserver exit.
-- **Strict session targeting:** joins a trainer only to a same-user `wineserver` matching the canonical prefix device/inode, runner executable identity, client-process game `.exe` mapping, and (for Steam) AppID and wineserver socket — rechecked under an advisory prefix lock after explicit user confirmation.
+- **Linux Wine/Proton prefix safety:** reads `system.reg` for .NET 4.8 (`Release >= 528040`) and VC++ 2022 (`Minor >= 30`, x64 + x86), backs up existing prefixes (`pre-setup-*` via `cp -a --reflink=auto`), installs only missing verbs (`vcrun2022`, `dotnet48`) via `protontricks` (Steam) or `umu-run winetricks` (local/Faugus), restores the effective Windows version, and verifies after wineserver exit.
+- **Native Windows support:** discovers Steam via registry/Program Files, detects running games via Win32 process paths, verifies Windows `.NET 4.8` and `VC++ 2022` registry keys, and launches trainers directly with clear guidance for Windows Defender / UAC.
 - **Dark & Light themes:** persisted theme toggle, keyboard navigation (`Ctrl+F`, `Enter`, `Esc`), and game hiding/restoring.
 
 ## Requirements
 
-- Linux x86_64 with X11 (or XWayland on Wayland)
-- [.NET 10 SDK](https://dotnet.microsoft.com/) (for building from source)
-- For Steam prefix preparation: `protontricks` (distro package or Flatpak `com.github.Matoking.protontricks`), `winetricks`, `cabextract`
-- For local / Faugus launch and prefix preparation: `umu-run` and `winetricks`
+- **Linux x86_64:** X11 (or XWayland on Wayland); `protontricks` (distro or Flatpak) + `winetricks` + `cabextract` for Steam prefix setup; `umu-run` + `winetricks` for local/Faugus prefixes
+- **Windows x64:** Windows 10/11 x64 (no .NET Runtime required for NativeAOT release builds)
+- **Building from source:** [.NET 10 SDK](https://dotnet.microsoft.com/)
 
 ## Build, Run, and Test
 
@@ -67,10 +66,11 @@ Offline single-player games only. FLiNG Launcher never modifies or bypasses anti
 
 ## Release Artifacts
 
-Prebuilt Linux x86_64 NativeAOT releases are published on [GitHub Releases](https://github.com/theLastOfCats/fling-launcher/releases):
-- `FlingLauncher-<version>-x86_64.AppImage` — single-file executable (`chmod +x` and run; no .NET Runtime required)
-- `fling-launcher-<version>-linux-x64.tar.gz` — portable NativeAOT directory archive
-- `SHA256SUMS.txt` — SHA-256 checksums
+Prebuilt NativeAOT releases are published on [GitHub Releases](https://github.com/theLastOfCats/fling-launcher/releases):
+- `FlingLauncher-<version>-x86_64.AppImage` — single-file Linux x86_64 executable (`chmod +x` and run; no .NET Runtime required)
+- `fling-launcher-<version>-linux-x64.tar.gz` — portable Linux x86_64 NativeAOT archive
+- `fling-launcher-<version>-win-x64.zip` — portable Windows x64 NativeAOT archive (`FlingLauncher.exe`)
+- `SHA256SUMS.txt` — SHA-256 checksums for all artifacts
 
 ## License
 

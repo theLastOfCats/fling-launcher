@@ -82,14 +82,55 @@ public static class GameLaunch
         return spec;
     }
 
-    /// <summary>Steam game open via xdg-open steam:// URL. Steam owns every launch setting.</summary>
-    public static ProcessSpec SteamOpenCommand(uint appId) => new()
+    /// <summary>Steam game open via steam:// URL. Steam owns every launch setting.</summary>
+    public static ProcessSpec SteamOpenCommand(uint appId) =>
+        OperatingSystem.IsWindows()
+            ? new ProcessSpec { Executable = $"steam://rungameid/{appId}", Arguments = [], UseShellExecute = true }
+            : new ProcessSpec { Executable = "xdg-open", Arguments = [$"steam://rungameid/{appId}"] };
+
+    /// <summary>Opens a verified FLiNG https:// URL in the default browser.</summary>
+    public static ProcessSpec OpenFlingUrlCommand(Uri uri)
     {
-        Executable = "xdg-open",
-        Arguments = [$"steam://rungameid/{appId}"],
+        if (!TrainerDownload.IsSameFlingOrigin(uri))
+            throw new ArgumentException($"Refusing to open a non-FLiNG URL: {uri}", nameof(uri));
+        return OperatingSystem.IsWindows()
+            ? new ProcessSpec { Executable = uri.ToString(), Arguments = [], UseShellExecute = true }
+            : new ProcessSpec { Executable = "xdg-open", Arguments = [uri.ToString()] };
+    }
+
+    /// <summary>Native Windows game launch: direct executable, no shell.</summary>
+    public static ProcessSpec WindowsGameCommand(LocalGame game) => new()
+    {
+        Executable = game.GameExe,
+        Arguments = [],
+        WorkingDirectory = Path.GetDirectoryName(game.GameExe),
     };
 
-    /// <summary>Delegated Faugus launch: faugus-launcher --game <validated id>.</summary>
+    /// <summary>Native Windows trainer launch: direct executable, no shell.</summary>
+    public static ProcessSpec WindowsTrainerCommand(string trainerExe, string? workingDir = null) => new()
+    {
+        Executable = trainerExe,
+        Arguments = [],
+        WorkingDirectory = workingDir ?? Path.GetDirectoryName(trainerExe),
+    };
+
+    /// <summary>Turns Windows Defender / UAC Win32 errors into actionable guidance.</summary>
+    public static string FormatLaunchError(Exception ex)
+    {
+        if (OperatingSystem.IsWindows() && ex is System.ComponentModel.Win32Exception w32)
+        {
+            return w32.NativeErrorCode switch
+            {
+                225 => "Windows Defender blocked this executable (detected as potentially unwanted). Restore or allow it in Windows Security if you trust the download.",
+                740 => "This executable requires Administrator privileges (UAC). Run FLiNG Launcher as Administrator or launch the trainer elevated.",
+                5 => "Access denied starting the executable (antivirus quarantine or permissions).",
+                _ => w32.Message,
+            };
+        }
+        return ex.Message;
+    }
+
+    /// <summary>Delegated Faugus launch (Linux): faugus-launcher --game <validated id>.</summary>
     public static ProcessSpec FaugusOpenCommand(string faugusGameId)
     {
         if (!FaugusImport.IsValidGameId(faugusGameId))
@@ -117,8 +158,11 @@ public sealed class ProcessHost
     public RunningChild Start(ProcessSpec spec, string role = "Process", params (string Key, string Value)[] extraEnv)
     {
         var psi = spec.ToStartInfo(extraEnv: extraEnv);
-        psi.RedirectStandardOutput = true;
-        psi.RedirectStandardError = true;
+        if (!spec.UseShellExecute)
+        {
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+        }
         var log = new StringBuilder();
         var process = System.Diagnostics.Process.Start(psi)
             ?? throw new InvalidOperationException($"Could not start '{spec.Executable}'.");
@@ -138,10 +182,13 @@ public sealed class ProcessHost
                 }
             }
         }
-        process.OutputDataReceived += (_, e) => { if (e.Data is not null) Append(e.Data); };
-        process.ErrorDataReceived += (_, e) => { if (e.Data is not null) Append(e.Data); };
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
+        if (!spec.UseShellExecute)
+        {
+            process.OutputDataReceived += (_, e) => { if (e.Data is not null) Append(e.Data); };
+            process.ErrorDataReceived += (_, e) => { if (e.Data is not null) Append(e.Data); };
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+        }
         process.Exited += (_, _) =>
         {
             int code;

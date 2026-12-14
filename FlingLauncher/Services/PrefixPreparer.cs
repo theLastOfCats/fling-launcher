@@ -587,6 +587,8 @@ public sealed class ProcessSpec
     public required IReadOnlyList<string> Arguments { get; init; }
     public Dictionary<string, string> Environment { get; init; } = [];
     public string? WorkingDirectory { get; init; }
+    /// <summary>True only for OS URL handlers (steam://, https://) on Windows; never for executables.</summary>
+    public bool UseShellExecute { get; init; }
 
     public System.Diagnostics.ProcessStartInfo ToStartInfo(string? cwdOverride = null,
         params (string Key, string Value)[] extraEnv)
@@ -594,15 +596,18 @@ public sealed class ProcessSpec
         var psi = new System.Diagnostics.ProcessStartInfo
         {
             FileName = Executable,
-            UseShellExecute = false,
+            UseShellExecute = UseShellExecute,
             WorkingDirectory = cwdOverride ?? WorkingDirectory ?? "",
         };
-        foreach (var arg in Arguments) psi.ArgumentList.Add(arg);
-        // Never inherit conflicting Wine/Steam/UMU selectors; explicit Environment entries below
-        // re-add the ones this command needs.
-        foreach (var key in GameLaunch.InheritedKeysToStrip) psi.Environment.Remove(key);
-        foreach (var (k, v) in Environment) psi.Environment[k] = v;
-        foreach (var (k, v) in extraEnv) psi.Environment[k] = v;
+        if (!UseShellExecute)
+        {
+            foreach (var arg in Arguments) psi.ArgumentList.Add(arg);
+            // Never inherit conflicting Wine/Steam/UMU selectors; explicit Environment entries below
+            // re-add the ones this command needs.
+            foreach (var key in GameLaunch.InheritedKeysToStrip) psi.Environment.Remove(key);
+            foreach (var (k, v) in Environment) psi.Environment[k] = v;
+            foreach (var (k, v) in extraEnv) psi.Environment[k] = v;
+        }
         return psi;
     }
 }

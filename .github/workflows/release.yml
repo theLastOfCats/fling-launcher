@@ -105,27 +105,98 @@ jobs:
           chmod +x appimagetool-x86_64.AppImage
           APPIMAGE="FlingLauncher-${VERSION}-x86_64.AppImage"
           ARCH=x86_64 ./appimagetool-x86_64.AppImage --appimage-extract-and-run "$APPDIR" "artifacts/${APPIMAGE}"
-
-          # 3. Checksums
-          (cd artifacts && sha256sum "${APPIMAGE}" "${ARCHIVE}" > SHA256SUMS.txt)
           ls -lh artifacts/
 
-      - name: Upload workflow artifacts
+      - name: Upload Linux workflow artifacts
         uses: actions/upload-artifact@v4
         with:
           name: fling-launcher-${{ steps.meta.outputs.tag }}-linux-x64
           path: artifacts/*
 
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+  package-win-x64:
+    name: NativeAOT Package (Windows x64)
+    needs: test
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Resolve version
+        id: meta
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $tag = $env:GITHUB_REF.Substring("refs/tags/".Length)
+            $version = $tag.Substring(1)
+          } else {
+            $short = $env:GITHUB_SHA.Substring(0, 7)
+            $tag = "dev-$short"
+            $version = "0.1.0-dev.$short"
+          }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Publish NativeAOT (win-x64)
+        shell: pwsh
+        run: |
+          dotnet publish FlingLauncher/FlingLauncher.csproj `
+            -c Release `
+            -r win-x64 `
+            -p:Version="${{ steps.meta.outputs.version }}"
+
+      - name: Create Windows zip archive
+        shell: pwsh
+        run: |
+          $version = "${{ steps.meta.outputs.version }}"
+          $publish = "FlingLauncher/bin/Release/net10.0/win-x64/publish"
+          $stage = "dist/fling-launcher-$version-win-x64"
+          New-Item -ItemType Directory -Force -Path $stage, "artifacts" | Out-Null
+          Copy-Item "$publish/FlingLauncher.exe" $stage
+          Copy-Item "$publish/*.dll" $stage -ErrorAction SilentlyContinue
+          Copy-Item "README.md", "LICENSE" $stage
+          $archive = "artifacts/fling-launcher-$version-win-x64.zip"
+          Compress-Archive -Path $stage -DestinationPath $archive -Force
+          Get-ChildItem artifacts/
+
+      - name: Upload Windows workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: fling-launcher-${{ steps.meta.outputs.tag }}-win-x64
+          path: artifacts/*
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [package-linux-x64, package-win-x64]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate unified SHA256SUMS.txt
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="${{ steps.meta.outputs.tag }}"
+          TAG="${GITHUB_REF#refs/tags/}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" artifacts/* --clobber
+            gh release upload "$TAG" release-assets/* --clobber
           else
-            gh release create "$TAG" artifacts/* \
+            gh release create "$TAG" release-assets/* \
               --title "FLiNG Launcher ${TAG}" \
               --generate-notes
           fi

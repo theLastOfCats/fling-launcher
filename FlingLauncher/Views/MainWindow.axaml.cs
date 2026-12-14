@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -8,6 +9,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using FlingLauncher.Linux;
 using FlingLauncher.Services;
+using FlingLauncher.Windows;
 using IOPath = System.IO.Path;
 
 namespace FlingLauncher.Views;
@@ -53,6 +55,17 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = Model;
+        if (OperatingSystem.IsWindows())
+        {
+            AppSubtitle.Text = "Windows trainer workbench";
+            StepPrefixTitle.Text = "Runtimes";
+            PrefixSectionHeading.Text = "Windows runtimes";
+            PrefixPathLabel.Text = "Game folder";
+            ProtonPathLabel.IsVisible = false;
+            ProtonPath.IsVisible = false;
+            PreparePrefixButton.IsVisible = false;
+            AutomationProperties.SetName(StepPrefixButton, "Step 2: Runtimes");
+        }
         ApplyTheme(UiTheme.Load(), save: false);
         Loaded += async (_, _) => await RefreshLibraryAsync();
         KeyDown += OnKeyDown;
@@ -511,7 +524,9 @@ public partial class MainWindow : Window
                     attention: true);
                 return;
             }
-            var runtime = ProtonRuntime.ReadRuntimeStatus(resolved.Target.PrefixCanonical);
+            var runtime = OperatingSystem.IsWindows()
+                ? WindowsPlatform.ReadWindowsRuntimeStatus()
+                : ProtonRuntime.ReadRuntimeStatus(resolved.Target.PrefixCanonical);
             if (runtime.Unknown)
             {
                 SetStatus(runtime.UnknownReason ?? "Registry unreadable; cannot verify runtimes.", attention: true);
@@ -519,13 +534,19 @@ public partial class MainWindow : Window
             }
             if (!runtime.Ready)
             {
-                SetStatus($"Prefix is missing {string.Join(", ", runtime.Missing)}. Use Prepare prefix first.",
+                SetStatus(OperatingSystem.IsWindows()
+                        ? $"System is missing {string.Join(", ", runtime.Missing)}. Install the missing Microsoft redistributable first."
+                        : $"Prefix is missing {string.Join(", ", runtime.Missing)}. Use Prepare prefix first.",
                     attention: true);
                 return;
             }
+            var sandboxNote = OperatingSystem.IsWindows()
+                ? "Trainers run natively as Windows executables (not sandboxed). Run this trainer?"
+                : "Proton is not a security sandbox. Run this trainer?";
+            var targetLabel = OperatingSystem.IsWindows() ? "Game folder" : "Prefix";
             var confirmed = await ConfirmDialog.AskAsync(this, "Run trainer",
                 $"Game: {row.Name}\nTrainer: {trainerExe}\nSource: {selectedRelease.DownloadUrl}\n" +
-                $"Prefix: {resolved.Target.PrefixCanonical}\n\nProton is not a security sandbox. Run this trainer?",
+                $"{targetLabel}: {resolved.Target.PrefixCanonical}\n\n{sandboxNote}",
                 "Run trainer");
             if (!confirmed)
             {
@@ -533,8 +554,10 @@ public partial class MainWindow : Window
                 return;
             }
 
-            // Recheck cached trainer, live target, and runtimes at dispatch under advisory prefix lock.
-            using var prefixLock = PrefixLock.Acquire(resolved.Target.PrefixCanonical);
+            // Recheck cached trainer, live target, and runtimes at dispatch (under advisory prefix lock on Linux).
+            using var prefixLock = OperatingSystem.IsWindows()
+                ? null
+                : PrefixLock.Acquire(resolved.Target.PrefixCanonical);
             if (!TrainerDownload.TryReadRunnable(row.Key, trainerDir, out _, out _, out var dispatchError))
             {
                 SetStatus(dispatchError, attention: true);
@@ -555,18 +578,24 @@ public partial class MainWindow : Window
                     attention: true);
                 return;
             }
-            var recheckedRuntime = ProtonRuntime.ReadRuntimeStatus(rechecked.Target.PrefixCanonical);
+            var recheckedRuntime = OperatingSystem.IsWindows()
+                ? WindowsPlatform.ReadWindowsRuntimeStatus()
+                : ProtonRuntime.ReadRuntimeStatus(rechecked.Target.PrefixCanonical);
             if (!recheckedRuntime.Ready)
             {
                 SetStatus(recheckedRuntime.Unknown
                     ? (recheckedRuntime.UnknownReason ?? "Registry unreadable; cannot verify runtimes.")
-                    : $"Prefix is missing {string.Join(", ", recheckedRuntime.Missing)}. Use Prepare prefix first.",
+                    : $"Missing runtimes: {string.Join(", ", recheckedRuntime.Missing)}.",
                     attention: true);
                 return;
             }
 
             ProcessSpec spec;
-            if (rechecked.Steam is { } steam)
+            if (OperatingSystem.IsWindows())
+            {
+                spec = GameLaunch.WindowsTrainerCommand(trainerExe, rechecked.GameCwd ?? rechecked.Target.PrefixCanonical);
+            }
+            else if (rechecked.Steam is { } steam)
             {
                 var root = SteamDiscovery.DefaultSteamRoot() ?? steam.SteamRoot;
                 spec = GameLaunch.SteamTrainerCommand(trainerExe, steam, rechecked.Target, root);
@@ -581,7 +610,7 @@ public partial class MainWindow : Window
         catch (Exception e) when (e is RunningTargetResolver.ResolutionException or TrainerDownload.DownloadException
             or InvalidOperationException or Win32Exception or IOException)
         {
-            SetStatus(e.Message, attention: true);
+            SetStatus(GameLaunch.FormatLaunchError(e), attention: true);
         }
         finally
         {
@@ -606,14 +635,21 @@ public partial class MainWindow : Window
                     var game = _steamGames?.FirstOrDefault(g => g.AppId == steamId.AppId);
                     if (game is null)
                         return new(false, "Steam entry no longer discovered; refresh the library.", null, null, null, null);
-                    var target = RunningTargetResolver.ResolveSteam(game);
-                    return new(true, "", target, game, null, null);
+                    var target = OperatingSystem.IsWindows()
+                        ? RunningTargetResolver.ResolveWindowsSteam(game)
+                        : RunningTargetResolver.ResolveSteam(game);
+                    return new(true, "", target, game, null, game.InstallDir);
                 }
                 case GameId.Local localId:
                 {
                     var game = _store.LocalGames.FirstOrDefault(g => g.Id == localId.Id);
                     if (game is null)
                         return new(false, "Local game entry not found; refresh the library.", null, null, null, null);
+                    if (OperatingSystem.IsWindows())
+                    {
+                        var winTarget = RunningTargetResolver.ResolveWindowsLocal(game);
+                        return new(true, "", winTarget, null, null, IOPath.GetDirectoryName(game.GameExe));
+                    }
                     var profile = _store.Profiles.FirstOrDefault(p => p.Id == game.ProfileId);
                     if (profile is null)
                         return new(false, "No runtime profile assigned; choose one under Add game.", null, null, null, null);
@@ -680,6 +716,13 @@ public partial class MainWindow : Window
                 {
                     var game = _store.LocalGames.FirstOrDefault(g => g.Id == localId.Id)
                         ?? throw new InvalidOperationException("Local game entry not found; refresh the library.");
+                    if (OperatingSystem.IsWindows())
+                    {
+                        if (!File.Exists(game.GameExe))
+                            throw new InvalidOperationException($"Game executable not found: {game.GameExe}");
+                        spec = GameLaunch.WindowsGameCommand(game);
+                        break;
+                    }
                     var profile = _store.Profiles.FirstOrDefault(p => p.Id == game.ProfileId)
                         ?? throw new InvalidOperationException("No runtime profile assigned; choose one under Add game.");
                     if (string.IsNullOrWhiteSpace(profile.ProtonDir)
@@ -747,7 +790,7 @@ public partial class MainWindow : Window
         catch (Exception e) when (e is InvalidOperationException or ArgumentException or Win32Exception)
         {
             CancelGameWait();
-            SetStatus(e.Message, attention: true);
+            SetStatus(GameLaunch.FormatLaunchError(e), attention: true);
         }
     }
 
@@ -917,9 +960,8 @@ public partial class MainWindow : Window
         }
         try
         {
-            var psi = new ProcessStartInfo { FileName = "xdg-open", UseShellExecute = false };
-            psi.ArgumentList.Add(uri.ToString());
-            using var p = Process.Start(psi);
+            var spec = GameLaunch.OpenFlingUrlCommand(uri);
+            using var p = Process.Start(spec.ToStartInfo());
         }
         catch (Exception e)
         {
@@ -1041,6 +1083,25 @@ public partial class MainWindow : Window
         if (sel is null) return;
         try
         {
+            if (OperatingSystem.IsWindows())
+            {
+                PrefixPath.Text = sel.Id switch
+                {
+                    GameId.Steam appId => _steamGames?.FirstOrDefault(g => g.AppId == appId.AppId)?.InstallDir ?? "—",
+                    GameId.Local localId => _store.LocalGames.FirstOrDefault(g => g.Id == localId.Id) is { } lg
+                        ? (IOPath.GetDirectoryName(lg.GameExe) ?? lg.GameExe)
+                        : "—",
+                    _ => "—",
+                };
+                var winStatus = WindowsPlatform.ReadWindowsRuntimeStatus();
+                ApplyRuntimeStatus(winStatus);
+                _prefixCanPrepare = false;
+                if (!winStatus.Ready && winStatus.Missing.Count > 0)
+                    PrefixDiag.Text = $"Missing on Windows: {string.Join(", ", winStatus.Missing)}. Install the Microsoft redistributables if a trainer fails to open.";
+                else if (winStatus.Ready)
+                    PrefixDiag.Text = "Windows has .NET Framework 4.8 and Visual C++ 2022 runtimes installed.";
+                return;
+            }
             switch (sel.Id)
             {
                 case GameId.Local localId:

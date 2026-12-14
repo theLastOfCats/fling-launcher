@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Text;
 
 namespace FlingLauncher.Linux;
@@ -43,24 +44,29 @@ public static unsafe class LinuxProcess
         public long __Unused0, __Unused1, __Unused2;
     }
 
+    [SupportedOSPlatform("linux")]
     [DllImport("libc", SetLastError = true)]
     static extern int stat(string pathname, Stat* buf);
 
+    [SupportedOSPlatform("linux")]
     [DllImport("libc")]
     static extern uint getuid();
 
+    [SupportedOSPlatform("linux")]
     [DllImport("libc", SetLastError = true)]
     static extern byte* realpath(string path, byte* resolvedPath);
 
-    /// <summary>device:inode of a path, or null when absent. Identity for prefix matching.</summary>
+    /// <summary>device:inode of a path, or null when absent (Linux only).</summary>
     public static (long Dev, long Ino)? FileIdentity(string path)
     {
+        if (!OperatingSystem.IsLinux()) return null;
         Stat st;
         var ptr = &st;
         if (stat(path, ptr) != 0) return null;
         return ((long)st.StDev, (long)st.StIno);
     }
 
+    [SupportedOSPlatform("linux")]
     static uint? FileUid(string path)
     {
         Stat st;
@@ -68,23 +74,26 @@ public static unsafe class LinuxProcess
         return stat(path, ptr) == 0 ? st.StUid : null;
     }
 
-    /// <summary>Canonical (realpath-resolved, trailing-slash-trimmed, existing) directory string, or null.</summary>
+    /// <summary>Canonical (realpath-resolved on Linux, trailing-slash-trimmed, existing) directory string, or null.</summary>
     public static string? Canonical(string path)
     {
         if (string.IsNullOrWhiteSpace(path)) return null;
         try
         {
             if (!Directory.Exists(path)) return null;
-            Span<byte> buf = stackalloc byte[4096];
-            fixed (byte* ptr = buf)
+            if (OperatingSystem.IsLinux())
             {
-                var res = realpath(path, ptr);
-                if (res != null)
+                Span<byte> buf = stackalloc byte[4096];
+                fixed (byte* ptr = buf)
                 {
-                    var len = 0;
-                    while (len < buf.Length && res[len] != 0) len++;
-                    var resolved = Encoding.UTF8.GetString(buf[..len]);
-                    return TrimTrailingSeparator(resolved);
+                    var res = realpath(path, ptr);
+                    if (res != null)
+                    {
+                        var len = 0;
+                        while (len < buf.Length && res[len] != 0) len++;
+                        var resolved = Encoding.UTF8.GetString(buf[..len]);
+                        return TrimTrailingSeparator(resolved);
+                    }
                 }
             }
             return TrimTrailingSeparator(Path.GetFullPath(path));
@@ -95,15 +104,21 @@ public static unsafe class LinuxProcess
         }
     }
 
-    static string TrimTrailingSeparator(string path) =>
-        path.Length > 1 ? path.TrimEnd(Path.DirectorySeparatorChar) : path;
+    static string TrimTrailingSeparator(string path)
+    {
+        if (path.Length <= 1) return path;
+        if (OperatingSystem.IsWindows() && path.Length == 3 && path[1] == ':' && (path[2] == '\\' || path[2] == '/'))
+            return path;
+        return path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
 
-    public static int CurrentUid() => (int)getuid();
+    public static int CurrentUid() => OperatingSystem.IsLinux() ? (int)getuid() : 0;
 
     public static List<(int Pid, string Name)> ListProcesses()
     {
         if (FakeProcesses is { } fakes)
             return fakes.Select(f => (f.Pid, f.Comm)).ToList();
+        if (!OperatingSystem.IsLinux()) return [];
         var result = new List<(int, string)>();
         foreach (var dir in Directory.EnumerateDirectories("/proc"))
         {
@@ -123,6 +138,7 @@ public static unsafe class LinuxProcess
     {
         if (FakeProcesses is { } fakes && fakes.FirstOrDefault(f => f.Pid == pid) is { } fake)
             return (fake.WinePrefix, fake.SteamCompatData, fake.SteamAppId);
+        if (!OperatingSystem.IsLinux()) return null;
         string? winePrefix = null, compat = null, appId = null;
         try
         {
@@ -155,6 +171,7 @@ public static unsafe class LinuxProcess
         if (FakeProcesses is { } fakes)
             return fakes.Where(f => f.Comm == "wineserver")
                 .Select(f => (f.Pid, $"/proc/{f.Pid}/exe")).ToList();
+        if (!OperatingSystem.IsLinux()) return [];
         var uid = getuid();
         var servers = new List<(int, string)>();
         foreach (var (pid, name) in ListProcesses())
@@ -184,10 +201,12 @@ public static unsafe class LinuxProcess
     /// <summary>Test seam: the Proton root that fake wineservers are treated as running from.</summary>
     internal static string FakeProtonRoot = "";
 
+    [SupportedOSPlatform("linux")]
     [DllImport("libc", SetLastError = true)]
     static extern nint readlink(string pathname, byte* buf, nuint bufsiz);
 
     /// <summary>Resolves a symlink target through readlink(2).</summary>
+    [SupportedOSPlatform("linux")]
     static string? ReadLink(string path)
     {
         Span<byte> buf = stackalloc byte[4096];
