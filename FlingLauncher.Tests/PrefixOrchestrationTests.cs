@@ -105,9 +105,9 @@ public class PrefixOrchestrationTests : IDisposable
         var verbs = runner.Calls.Select(c => string.Join(' ', c.Arguments)).ToList();
         Assert.Contains("", verbs); // umu-run init
         Assert.Contains("winecfg /v", verbs);
-        Assert.Contains("winetricks vcrun2022 dotnet48", verbs);
+        Assert.Contains("winetricks --force vcrun2022 dotnet48", verbs);
         Assert.Contains("winecfg -v win10", verbs);
-        Assert.True(verbs.IndexOf("winetricks vcrun2022 dotnet48") < verbs.IndexOf("winecfg -v win10"));
+        Assert.True(verbs.IndexOf("winetricks --force vcrun2022 dotnet48") < verbs.IndexOf("winecfg -v win10"));
     }
 
     [Fact]

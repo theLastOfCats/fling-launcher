@@ -1,7 +1,9 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using FlingLauncher.Services;
@@ -184,6 +186,75 @@ public class WorkbenchUiTests
                 Thread.Sleep(20);
             }
             Assert.Contains("Start the selected game", footer.Text ?? "", StringComparison.Ordinal);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void Theme_toggle_switches_requested_variant_and_button_label()
+    {
+        var window = BuildWindow(OneLocalGame("Theta Game", "/tmp/flingtests-prefix-theme"));
+        try
+        {
+            var toggle = window.FindControl<Button>("ThemeToggleButton");
+            Assert.NotNull(toggle);
+            Assert.Equal("Light theme", toggle.Content);
+            Assert.Equal(ThemeVariant.Dark, Application.Current!.RequestedThemeVariant);
+
+            toggle!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(ThemeVariant.Light, Application.Current.RequestedThemeVariant);
+            Assert.Equal("Dark theme", toggle.Content);
+        }
+        finally
+        {
+            Application.Current!.RequestedThemeVariant = ThemeVariant.Dark;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Hide_button_persists_hidden_game_and_show_hidden_restores_it()
+    {
+        var window = BuildWindow(OneLocalGame("Hidden Game", "/tmp/flingtests-prefix-hide"));
+        try
+        {
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (DateTime.UtcNow < deadline && window.Model.Rows.Count == 0)
+            {
+                Dispatcher.UIThread.RunJobs();
+                Thread.Sleep(20);
+            }
+            Dispatcher.UIThread.RunJobs();
+            var localId = Assert.IsType<GameId.Local>(window.Model.Rows[0].Id).Id;
+            var key = new GameId.Local(localId).DiskKey;
+
+            var hide = window.FindControl<Button>("ToggleHideButton");
+            Assert.NotNull(hide);
+            Assert.Equal("Hide game", hide!.Content);
+            hide.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Empty(window.Model.RailRows);
+            Assert.Null(window.Model.Selected);
+            Assert.Contains(key, Library.Load().HiddenGameKeys);
+
+            var show = window.FindControl<CheckBox>("ShowHiddenToggle");
+            Assert.NotNull(show);
+            show!.IsChecked = true;
+            show.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Single(window.Model.RailRows);
+            Assert.NotNull(window.Model.Selected);
+            var unhide = window.FindControl<Button>("ToggleHideButton");
+            Assert.Equal("Unhide game", unhide!.Content);
+            unhide.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.False(window.Model.Rows[0].Hidden);
+            Assert.DoesNotContain(key, Library.Load().HiddenGameKeys);
         }
         finally { window.Close(); }
     }

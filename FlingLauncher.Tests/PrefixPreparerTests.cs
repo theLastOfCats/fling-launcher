@@ -76,17 +76,17 @@ public class PrefixPreparerTests
         var spec = PrefixPreparer.UmuWinetricksCommand(PrefixRoot, ProtonDir, ["dotnet48", "vcrun2022"]);
 
         Assert.Equal("umu-run", spec.Executable);
-        Assert.Equal(["winetricks", "vcrun2022", "dotnet48"], spec.Arguments);
+        Assert.Equal(["winetricks", "--force", "vcrun2022", "dotnet48"], spec.Arguments);
         Assert.Equal(PrefixRoot, spec.Environment["WINEPREFIX"]);
         Assert.Equal(ProtonDir, spec.Environment["PROTONPATH"]);
         Assert.Equal("umu-default", spec.Environment["GAMEID"]);
         Assert.Equal("none", spec.Environment["STORE"]);
 
         var onlyOne = PrefixPreparer.UmuWinetricksCommand(PrefixRoot, ProtonDir, ["dotnet48", "bogus"]);
-        Assert.Equal(["winetricks", "dotnet48"], onlyOne.Arguments);
+        Assert.Equal(["winetricks", "--force", "dotnet48"], onlyOne.Arguments);
 
         var none = PrefixPreparer.UmuWinetricksCommand(PrefixRoot, ProtonDir, []);
-        Assert.Equal(["winetricks"], none.Arguments);
+        Assert.Equal(["winetricks", "--force"], none.Arguments);
     }
 
     [Fact]
@@ -109,10 +109,10 @@ public class PrefixPreparerTests
         Assert.Equal("protontricks", spec.Executable);
         Assert.Equal("289070", spec.Arguments[0]);
         Assert.Equal("-q", spec.Arguments[1]);
-        Assert.Equal(["289070", "-q", "vcrun2022", "dotnet48"], spec.Arguments);
+        Assert.Equal(["289070", "-q", "--force", "vcrun2022", "dotnet48"], spec.Arguments);
 
         var none = PrefixPreparer.ProtontricksWinetricks(289070, []);
-        Assert.Equal(["289070", "-q"], none.Arguments);
+        Assert.Equal(["289070", "-q", "--force"], none.Arguments);
     }
 
     [Fact]

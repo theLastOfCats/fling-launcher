@@ -5,7 +5,7 @@ using FlingLauncher.Services;
 namespace FlingLauncher.Views;
 
 /// <summary>One library rail row: game plus its derived state for display.</summary>
-public sealed record GameRow(GameId Id, string Name, string Kind, string StatusText)
+public sealed record GameRow(GameId Id, string Name, string Kind, string StatusText, bool Hidden = false)
 {
     public string Key => Id.DiskKey;
 }
@@ -16,10 +16,12 @@ public sealed record GameRow(GameId Id, string Name, string Kind, string StatusT
 public sealed class WorkbenchModel
 {
     public ObservableCollection<GameRow> Rows { get; } = [];
+    public ObservableCollection<GameRow> RailRows { get; } = [];
     public ObservableCollection<Release> Releases { get; } = [];
     public ObservableCollection<TrainerDownload.DownloadedTrainer> Downloaded { get; } = [];
 
     public GameRow? Selected { get; private set; }
+    public bool ShowHidden { get; private set; }
     public string SearchText { get; set; } = "";
     public string StatusLine { get; set; } = "Select a game.";
     /// <summary>Attention-class status (errors, stale catalogue): rendered in #FFCD8A, not as color alone.</summary>
@@ -36,24 +38,53 @@ public sealed class WorkbenchModel
     /// when it vanished selects the first remaining row.</summary>
     public void ApplyLibrary(LibraryStore store, FaugusScan? faugus, SteamScan steam)
     {
+        var hidden = (store.HiddenGameKeys ?? []).ToHashSet(StringComparer.Ordinal);
         var rows = new List<GameRow>();
         foreach (var game in store.LocalGames.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ThenBy(g => g.Id))
-            rows.Add(new GameRow(new GameId.Local(game.Id), game.Name, "Local", ""));
+        {
+            var id = new GameId.Local(game.Id);
+            rows.Add(new GameRow(id, game.Name, "Local", "", hidden.Contains(id.DiskKey)));
+        }
         if (faugus is not null)
         {
             foreach (var row in faugus.Rows.Where(r => r.Importable)
                          .OrderBy(r => r.Title, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.GameId))
-                rows.Add(new GameRow(new GameId.Faugus(row.GameId!, row.Title!, row.Path!, row.Prefix ?? "", row.DisableUmu),
-                    row.Title!, "Faugus", ""));
+            {
+                var id = new GameId.Faugus(row.GameId!, row.Title!, row.Path!, row.Prefix ?? "", row.DisableUmu);
+                rows.Add(new GameRow(id, row.Title!, "Faugus", "", hidden.Contains(id.DiskKey)));
+            }
         }
         foreach (var game in steam.Games.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ThenBy(g => g.AppId))
-            rows.Add(new GameRow(new GameId.Steam(game.AppId), game.Name, "Steam", ""));
+        {
+            var id = new GameId.Steam(game.AppId);
+            rows.Add(new GameRow(id, game.Name, "Steam", "", hidden.Contains(id.DiskKey)));
+        }
         Rows.Clear();
         foreach (var row in rows) Rows.Add(row);
         Profiles = store.Profiles;
-        if (Selected is { } sel && Rows.Any(r => r.Key == sel.Key)) return;
-        Selected = Rows.FirstOrDefault();
-        StatusLine = Selected is null ? "Add a game to begin." : $"Selected {Selected.Name}.";
+        RebuildRailRows();
+        var kept = Selected is null ? null : RailRows.FirstOrDefault(r => r.Key == Selected.Key);
+        Selected = kept ?? RailRows.FirstOrDefault();
+        StatusLine = Selected is null
+            ? (Rows.Count > 0 && !ShowHidden ? "All games are hidden; turn on Show hidden." : "Add a game to begin.")
+            : $"Selected {Selected.Name}.";
+    }
+
+    /// <summary>Rebuilds the rail collection from visibility state.</summary>
+    void RebuildRailRows()
+    {
+        RailRows.Clear();
+        foreach (var row in Rows)
+            if (ShowHidden || !row.Hidden) RailRows.Add(row);
+    }
+
+    /// <summary>Toggles whether hidden rows appear in the rail; falls back to the first visible row if selected vanished.</summary>
+    public void SetShowHidden(bool show)
+    {
+        ShowHidden = show;
+        RebuildRailRows();
+        var kept = Selected is null ? null : RailRows.FirstOrDefault(r => r.Key == Selected.Key);
+        Selected = kept ?? RailRows.FirstOrDefault();
     }
 
     public void Select(GameRow? row)
@@ -101,7 +132,7 @@ public sealed class WorkbenchModel
     /// <summary>Explicit library refresh keeps selection by GameId; gone selects the first remaining.</summary>
     public void SelectionAfterRefresh(GameId diskKey)
     {
-        var kept = Rows.FirstOrDefault(r => r.Key == diskKey.DiskKey) ?? Rows.FirstOrDefault();
+        var kept = RailRows.FirstOrDefault(r => r.Key == diskKey.DiskKey) ?? RailRows.FirstOrDefault();
         Selected = kept;
     }
 }

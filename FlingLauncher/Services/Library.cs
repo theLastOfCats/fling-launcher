@@ -66,6 +66,8 @@ public sealed class LibraryStore
     public int Version { get; init; } = 1;
     public List<PrefixProfile> Profiles { get; init; } = [];
     public List<LocalGame> LocalGames { get; init; } = [];
+    /// <summary>Disk keys of library rows hidden from the rail (can be shown and unhidden).</summary>
+    public List<string> HiddenGameKeys { get; init; } = [];
 }
 
 /// <summary>Loads and saves library.json under $XDG_CONFIG_HOME/fling-launcher. Malformed or unsupported

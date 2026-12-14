@@ -188,6 +188,52 @@ public class WorkbenchModelTests
     }
 
     [Fact]
+    public void Hidden_games_are_collapsed_until_show_hidden_is_enabled()
+    {
+        var model = new WorkbenchModel();
+        var alpha = Local("Alpha");
+        var beta = Local("Beta");
+        var hiddenKey = new GameId.Local(beta.Id).DiskKey;
+        var store = new LibraryStore
+        {
+            LocalGames = [alpha, beta],
+            Profiles = [],
+            HiddenGameKeys = [hiddenKey],
+        };
+
+        model.ApplyLibrary(store, null, new SteamScan());
+
+        Assert.Equal(["Alpha"], model.RailRows.Select(r => r.Name));
+        Assert.Equal(["Alpha", "Beta"], model.Rows.Select(r => r.Name));
+        Assert.Equal("Alpha", model.Selected!.Name);
+        Assert.True(model.Rows.Single(r => r.Name == "Beta").Hidden);
+
+        model.SetShowHidden(true);
+
+        Assert.Equal(["Alpha", "Beta"], model.RailRows.Select(r => r.Name));
+        Assert.True(model.ShowHidden);
+    }
+
+    [Fact]
+    public void Hiding_every_game_leaves_no_rail_selection_and_reports_all_hidden()
+    {
+        var model = new WorkbenchModel();
+        var alpha = Local("Alpha");
+        var store = new LibraryStore
+        {
+            LocalGames = [alpha],
+            Profiles = [],
+            HiddenGameKeys = [new GameId.Local(alpha.Id).DiskKey],
+        };
+
+        model.ApplyLibrary(store, null, new SteamScan());
+
+        Assert.Empty(model.RailRows);
+        Assert.Null(model.Selected);
+        Assert.Contains("All games are hidden", model.StatusLine, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Selection_after_refresh_keeps_the_game_id()
     {
         var model = new WorkbenchModel();

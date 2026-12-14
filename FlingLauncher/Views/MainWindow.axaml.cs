@@ -1,8 +1,10 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using FlingLauncher.Linux;
 using FlingLauncher.Services;
@@ -18,12 +20,14 @@ public partial class MainWindow : Window
     Release? _selectedRelease;
     string? _downloadedTrainerDir;
     IReadOnlyList<SteamGame>? _steamGames;
+    SteamScan? _steamScan;
     LibraryStore _store = new();
     FaugusScan? _faugusScan;
     bool _syncingRail;
     bool _syncingDownloaded;
     bool _busy;
     bool _syncingReleases;
+    string _theme = "dark";
     CancellationTokenSource? _waitCts;
 
     sealed record RowTarget(bool Ok, string Error, RunningTarget? Target, SteamGame? Steam,
@@ -35,6 +39,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = Model;
+        ApplyTheme(UiTheme.Load(), save: false);
         Loaded += async (_, _) => await RefreshLibraryAsync();
         KeyDown += OnKeyDown;
         GameRail.SelectionChanged += (_, _) => OnRailSelectionChanged();
@@ -60,6 +65,7 @@ public partial class MainWindow : Window
             _store = await store;
             _faugusScan = await faugus;
             var scan = await steam;
+            _steamScan = scan;
             Model.ApplyLibrary(_store, _faugusScan, scan);
             _steamGames = scan.Games;
         }
@@ -68,10 +74,12 @@ public partial class MainWindow : Window
             SetFooter(e.Message, attention: true);
         }
         _syncingRail = true;
+        ShowHiddenToggle.IsChecked = Model.ShowHidden;
         GameRail.SelectedItem = Model.Selected;
         _syncingRail = false;
+        UpdateRailHeader();
         UpdateDetailPane();
-        SetFooter($"{Model.Rows.Count} games loaded.");
+        SetFooter($"{Model.RailRows.Count} games loaded.");
     }
 
     void OnRailSelectionChanged()
@@ -556,7 +564,7 @@ public partial class MainWindow : Window
         GameHeading.Text = sel?.Name ?? "Library";
         GameSubheading.Text = sel is null
             ? "Add a local game or import from Faugus."
-            : $"{sel.Kind} entry — choose a release or launch below.";
+            : $"{sel.Kind} entry{(sel.Hidden ? " — hidden" : "")} — choose a release or launch below.";
         SignatureLine.Text = sel is null
             ? "Choose a game, search FLiNG, pick a release."
             : $"Release for {sel.Name}: none selected.";
@@ -725,8 +733,78 @@ public partial class MainWindow : Window
             _ => "Start game",
         };
         PreparePrefixButton.IsEnabled = sel is not null && !_busy;
+        ToggleHideButton.IsEnabled = sel is not null && !_busy;
+        ToggleHideButton.Content = sel?.Hidden == true ? "Unhide game" : "Hide game";
         SecondaryActionButton.IsEnabled = sel is not null;
         PrimaryActionButton.IsEnabled = !_busy && sel is not null;
+    }
+
+    void UpdateRailHeader()
+    {
+        var hiddenCount = Model.Rows.Count(r => r.Hidden);
+        ShowHiddenToggle.Content = hiddenCount > 0 ? $"Show hidden ({hiddenCount})" : "Show hidden";
+    }
+
+    void ApplyTheme(string theme, bool save)
+    {
+        _theme = theme == "light" ? "light" : "dark";
+        if (Application.Current is { } app)
+            app.RequestedThemeVariant = _theme == "light" ? ThemeVariant.Light : ThemeVariant.Dark;
+        ThemeToggleButton.Content = _theme == "light" ? "Dark theme" : "Light theme";
+        if (save) UiTheme.Save(_theme);
+    }
+
+    void OnToggleTheme(object? sender, RoutedEventArgs e) =>
+        ApplyTheme(_theme == "light" ? "dark" : "light", save: true);
+
+    void OnShowHiddenToggle(object? sender, RoutedEventArgs e)
+    {
+        var show = ShowHiddenToggle.IsChecked == true;
+        Model.SetShowHidden(show);
+        _syncingRail = true;
+        GameRail.SelectedItem = Model.Selected;
+        _syncingRail = false;
+        UpdateDetailPane();
+        UpdateRailHeader();
+    }
+
+    void OnToggleHide(object? sender, RoutedEventArgs e)
+    {
+        if (_busy || Model.Selected is not { } row) return;
+        var key = row.Key;
+        var keys = (_store.HiddenGameKeys ?? []).ToList();
+        if (row.Hidden) keys.Remove(key);
+        else if (!keys.Contains(key)) keys.Add(key);
+        _store = new LibraryStore
+        {
+            Version = _store.Version,
+            Profiles = _store.Profiles,
+            LocalGames = _store.LocalGames,
+            HiddenGameKeys = keys,
+        };
+        try
+        {
+            Library.Save(_store);
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not save hidden games: {ex.Message}", attention: true);
+            return;
+        }
+        Model.ApplyLibrary(_store, _faugusScan, _steamScan ?? new SteamScan());
+        if (row.Hidden)
+        {
+            var kept = Model.RailRows.FirstOrDefault(r => r.Key == key);
+            if (kept is not null) Model.Select(kept);
+        }
+        _syncingRail = true;
+        GameRail.SelectedItem = Model.Selected;
+        _syncingRail = false;
+        UpdateRailHeader();
+        UpdateDetailPane();
+        SetStatus(row.Hidden
+            ? $"Unhidden {row.Name}."
+            : $"Hidden {row.Name}. Turn on Show hidden to restore it.");
     }
 
     void SetStatus(string text, bool attention = false) => SetFooter(text, attention);

@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("FlingLauncher.Tests")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+ef4b956ac91b8e9ae72a7580e8901d67c95fabd6")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+4afe485e867339ece36f48bbd019bc8ac928dd0a")]
 [assembly: System.Reflection.AssemblyProductAttribute("FlingLauncher.Tests")]
 [assembly: System.Reflection.AssemblyTitleAttribute("FlingLauncher.Tests")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

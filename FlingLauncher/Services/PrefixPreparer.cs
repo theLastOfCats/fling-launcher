@@ -78,7 +78,8 @@ public static class PrefixPreparer
         return new ProcessSpec
         {
             Executable = "umu-run",
-            Arguments = ["winetricks", .. ordered],
+            // --force: the registry (not winetricks.log) is the source of truth for missing verbs.
+            Arguments = ["winetricks", "--force", .. ordered],
             Environment =
             {
                 ["WINEPREFIX"] = prefixRoot,
@@ -116,7 +117,9 @@ public static class PrefixPreparer
     public static ProcessSpec ProtontricksWinetricks(uint appId, IReadOnlyList<string> verbs) => new()
     {
         Executable = "protontricks",
-        Arguments = [appId.ToString(), "-q", .. VerbOrder.Where(verbs.Contains)],
+        // --force: re-run installers when the registry still lacks keys (stale winetricks.log
+        // after an interrupted earlier attempt would otherwise make winetricks skip).
+        Arguments = [appId.ToString(), "-q", "--force", .. VerbOrder.Where(verbs.Contains)],
     };
 
     public static ProcessSpec ProtontricksWinecfg(uint appId, bool query, string? token = null) => new()
