@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>FlingLauncher</AssemblyName>
     <RootNamespace>FlingLauncher</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>FLiNG Launcher</Product>
     <Description>Independent FLiNG standalone trainer workbench for Linux and Windows (Steam/Proton, UMU, Faugus, and local Wine prefixes).</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

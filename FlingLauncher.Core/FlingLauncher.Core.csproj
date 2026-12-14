@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>FlingLauncher.Core</AssemblyName>
     <RootNamespace>FlingLauncher</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>FLiNG Launcher</Product>
     <Description>Core discovery, FLiNG catalog/download verification, prefix management, and headless CLI engine for FLiNG Launcher.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
