@@ -25,7 +25,7 @@ chmod +x FlingLauncher-*-x86_64.AppImage
 ./FlingLauncher-*-x86_64.AppImage
 ```
 
-> Tip: move the AppImage to `~/Applications/` or integrate it with [AppImageLauncher](https://github.com/TheAssassin/AppImageLauncher) / Gear Lever if you want a desktop menu icon.
+> Tip: move the AppImage to `~/Applications/` or integrate it with [AppManager](https://github.com/kem-a/AppManager) or Gear Lever if you want a desktop menu icon.
 
 **Option B — Portable tarball (`.tar.gz`):**
 
