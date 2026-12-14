@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace FlingLauncher.Services;
 
@@ -79,12 +78,6 @@ public static class Library
         public LibraryReadException(string message, Exception? inner = null) : base(message, inner) { }
     }
 
-    static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() },
-    };
-
     public static string ConfigDir =>
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData) is string c && c != ""
             ? Path.Combine(c, "fling-launcher")
@@ -102,17 +95,8 @@ public static class Library
         Path.Combine(DataDir, "prefixes", profileId.ToString());
 
     /// <summary>The canonical identity used to dedup profiles: a real prefix directory resolves to itself.</summary>
-    public static string? CanonicalPrefixIdentity(string prefixRoot)
-    {
-        try
-        {
-            return Path.GetFullPath(prefixRoot) is string p && Directory.Exists(p) ? p : null;
-        }
-        catch
-        {
-            return null;
-        }
-    }
+    public static string? CanonicalPrefixIdentity(string prefixRoot) =>
+        FlingLauncher.Linux.LinuxProcess.Canonical(prefixRoot);
 
     /// <summary>Loads the persisted library. Missing file = empty library; malformed/unsupported = error.</summary>
     public static LibraryStore Load()
@@ -131,7 +115,7 @@ public static class Library
         LibraryStore? store;
         try
         {
-            store = JsonSerializer.Deserialize<LibraryStore>(text, JsonOptions);
+            store = JsonSerializer.Deserialize(text, FlingJsonContext.Default.LibraryStore);
         }
         catch (JsonException e)
         {
@@ -150,7 +134,7 @@ public static class Library
         Directory.CreateDirectory(ConfigDir);
         var path = ConfigFile;
         var tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(store, JsonOptions));
+        File.WriteAllText(tmp, JsonSerializer.Serialize(store, FlingJsonContext.Default.LibraryStore));
         File.Move(tmp, path, overwrite: true);
     }
 }

@@ -6,99 +6,125 @@
     <ResourceDictionary>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Dark">
-          <SolidColorBrush x:Key="ThemeBackgroundBrush" Color="#17222E" />
-          <SolidColorBrush x:Key="ThemeSurfaceBrush" Color="#1B2836" />
-          <SolidColorBrush x:Key="ThemeCardBrush" Color="#1E2C3A" />
-          <SolidColorBrush x:Key="ThemeTopBarBrush" Color="#141F2A" />
-          <SolidColorBrush x:Key="ThemeInputBrush" Color="#101A24" />
-          <SolidColorBrush x:Key="ThemeBorderBrush" Color="#26394B" />
-          <SolidColorBrush x:Key="ThemeBorderStrongBrush" Color="#31485D" />
-          <SolidColorBrush x:Key="ThemeTextBrush" Color="#DDE9F2" />
-          <SolidColorBrush x:Key="ThemeMutedBrush" Color="#AABDD0" />
-          <SolidColorBrush x:Key="ThemeActionBrush" Color="#79BFFF" />
-          <SolidColorBrush x:Key="ThemeActionFillBrush" Color="#79BFFF" />
-          <SolidColorBrush x:Key="ThemeActionFillHoverBrush" Color="#96CEFF" />
-          <SolidColorBrush x:Key="ThemeActionFillPressedBrush" Color="#5FA9EC" />
-          <SolidColorBrush x:Key="ThemeOnActionBrush" Color="#0F1B26" />
-          <SolidColorBrush x:Key="ThemeAttentionBrush" Color="#FFCD8A" />
-          <SolidColorBrush x:Key="ThemeControlBrush" Color="#1C2A38" />
-          <SolidColorBrush x:Key="ThemeControlHoverBrush" Color="#243647" />
-          <SolidColorBrush x:Key="ThemeControlPressedBrush" Color="#17232F" />
-          <SolidColorBrush x:Key="ThemeGhostHoverBrush" Color="#20303F" />
-          <SolidColorBrush x:Key="ThemeSelectionBrush" Color="#24384B" />
-          <SolidColorBrush x:Key="ThemeSelectionHoverBrush" Color="#2A4055" />
-          <SolidColorBrush x:Key="ThemeSelectedBorderBrush" Color="#3C5873" />
-          <SolidColorBrush x:Key="ThemeRowHoverBrush" Color="#20303F" />
-          <SolidColorBrush x:Key="ThemeTrackBrush" Color="#26394B" />
-          <SolidColorBrush x:Key="ThemeSelectionTextBrush" Color="#35688F" />
+          <SolidColorBrush x:Key="ThemeBackgroundBrush" Color="#10161D" />
+          <SolidColorBrush x:Key="ThemeSurfaceBrush" Color="#151D26" />
+          <SolidColorBrush x:Key="ThemeCardBrush" Color="#19232E" />
+          <SolidColorBrush x:Key="ThemeTopBarBrush" Color="#0D131A" />
+          <SolidColorBrush x:Key="ThemeInputBrush" Color="#0E151C" />
+          <SolidColorBrush x:Key="ThemeBorderBrush" Color="#233140" />
+          <SolidColorBrush x:Key="ThemeBorderStrongBrush" Color="#31455A" />
+          <SolidColorBrush x:Key="ThemeTextBrush" Color="#E6EEF5" />
+          <SolidColorBrush x:Key="ThemeMutedBrush" Color="#93A8BD" />
+          <SolidColorBrush x:Key="ThemeSubtleBrush" Color="#74899E" />
+          <SolidColorBrush x:Key="ThemeActionBrush" Color="#6AB8FF" />
+          <SolidColorBrush x:Key="ThemeActionFillBrush" Color="#6AB8FF" />
+          <SolidColorBrush x:Key="ThemeActionFillHoverBrush" Color="#88C8FF" />
+          <SolidColorBrush x:Key="ThemeActionFillPressedBrush" Color="#50A4F0" />
+          <SolidColorBrush x:Key="ThemeOnActionBrush" Color="#0A141E" />
+          <SolidColorBrush x:Key="ThemeSuccessBrush" Color="#56D4A0" />
+          <SolidColorBrush x:Key="ThemeSuccessSurfaceBrush" Color="#132B24" />
+          <SolidColorBrush x:Key="ThemeSuccessBorderBrush" Color="#1F4A3D" />
+          <SolidColorBrush x:Key="ThemeAttentionBrush" Color="#F6B868" />
+          <SolidColorBrush x:Key="ThemeAttentionSurfaceBrush" Color="#2A2115" />
+          <SolidColorBrush x:Key="ThemeAttentionBorderBrush" Color="#4D391F" />
+          <SolidColorBrush x:Key="ThemeDangerBrush" Color="#F28585" />
+          <SolidColorBrush x:Key="ThemeDangerSurfaceBrush" Color="#2D181B" />
+          <SolidColorBrush x:Key="ThemeDangerBorderBrush" Color="#522A30" />
+          <SolidColorBrush x:Key="ThemeBadgeBrush" Color="#1D2A38" />
+          <SolidColorBrush x:Key="ThemeControlBrush" Color="#192430" />
+          <SolidColorBrush x:Key="ThemeControlHoverBrush" Color="#213040" />
+          <SolidColorBrush x:Key="ThemeControlPressedBrush" Color="#141E28" />
+          <SolidColorBrush x:Key="ThemeGhostHoverBrush" Color="#1E2C3A" />
+          <SolidColorBrush x:Key="ThemeSelectionBrush" Color="#1E3245" />
+          <SolidColorBrush x:Key="ThemeSelectionHoverBrush" Color="#243B50" />
+          <SolidColorBrush x:Key="ThemeSelectedBorderBrush" Color="#395A78" />
+          <SolidColorBrush x:Key="ThemeRowHoverBrush" Color="#1B2734" />
+          <SolidColorBrush x:Key="ThemeTrackBrush" Color="#233140" />
+          <SolidColorBrush x:Key="ThemeSelectionTextBrush" Color="#2E6189" />
 
-          <Color x:Key="SystemAccentColor">#79BFFF</Color>
-          <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#79BFFF" />
-          <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#4C7FA8" />
-          <SolidColorBrush x:Key="TextOnAccentFillColorDefaultBrush" Color="#0F1B26" />
-          <SolidColorBrush x:Key="ControlFillColorDefaultBrush" Color="#1C2A38" />
-          <SolidColorBrush x:Key="ControlFillColorSecondaryBrush" Color="#203141" />
-          <SolidColorBrush x:Key="ControlFillColorTertiaryBrush" Color="#17232F" />
-          <SolidColorBrush x:Key="ControlStrokeColorDefaultBrush" Color="#31485D" />
-          <SolidColorBrush x:Key="ControlStrokeColorSecondaryBrush" Color="#26394B" />
-          <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="#1B2836" />
-          <SolidColorBrush x:Key="LayerFillColorAltBrush" Color="#17222E" />
+          <Color x:Key="SystemAccentColor">#6AB8FF</Color>
+          <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#6AB8FF" />
+          <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#487BA6" />
+          <SolidColorBrush x:Key="TextOnAccentFillColorDefaultBrush" Color="#0A141E" />
+          <SolidColorBrush x:Key="ControlFillColorDefaultBrush" Color="#192430" />
+          <SolidColorBrush x:Key="ControlFillColorSecondaryBrush" Color="#1E2C3A" />
+          <SolidColorBrush x:Key="ControlFillColorTertiaryBrush" Color="#141E28" />
+          <SolidColorBrush x:Key="ControlStrokeColorDefaultBrush" Color="#31455A" />
+          <SolidColorBrush x:Key="ControlStrokeColorSecondaryBrush" Color="#233140" />
+          <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#849AB0" />
+          <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#93A8BD" />
+          <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#849AB0" />
+          <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="#151D26" />
+          <SolidColorBrush x:Key="LayerFillColorAltBrush" Color="#10161D" />
           <SolidColorBrush x:Key="ListBoxItemBackground" Color="Transparent" />
-          <SolidColorBrush x:Key="ListBoxItemBackgroundPointerOver" Color="#20303F" />
-          <SolidColorBrush x:Key="ListBoxItemBackgroundSelected" Color="#24384B" />
-          <SolidColorBrush x:Key="ListBoxItemBackgroundSelectedPointerOver" Color="#2A4055" />
-          <SolidColorBrush x:Key="ListBoxItemBackgroundSelectedPressed" Color="#24384B" />
-          <SolidColorBrush x:Key="ListBoxItemForeground" Color="#DDE9F2" />
-          <SolidColorBrush x:Key="ListBoxItemForegroundPointerOver" Color="#DDE9F2" />
-          <SolidColorBrush x:Key="ListBoxItemForegroundSelected" Color="#DDE9F2" />
+          <SolidColorBrush x:Key="ListBoxItemBackgroundPointerOver" Color="#1B2734" />
+          <SolidColorBrush x:Key="ListBoxItemBackgroundSelected" Color="#1E3245" />
+          <SolidColorBrush x:Key="ListBoxItemBackgroundSelectedPointerOver" Color="#243B50" />
+          <SolidColorBrush x:Key="ListBoxItemBackgroundSelectedPressed" Color="#1E3245" />
+          <SolidColorBrush x:Key="ListBoxItemForeground" Color="#E6EEF5" />
+          <SolidColorBrush x:Key="ListBoxItemForegroundPointerOver" Color="#E6EEF5" />
+          <SolidColorBrush x:Key="ListBoxItemForegroundSelected" Color="#E6EEF5" />
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Light">
-          <SolidColorBrush x:Key="ThemeBackgroundBrush" Color="#F2F6FA" />
+          <SolidColorBrush x:Key="ThemeBackgroundBrush" Color="#EDF2F7" />
           <SolidColorBrush x:Key="ThemeSurfaceBrush" Color="#FFFFFF" />
           <SolidColorBrush x:Key="ThemeCardBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="ThemeTopBarBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="ThemeInputBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="ThemeBorderBrush" Color="#DCE5EE" />
-          <SolidColorBrush x:Key="ThemeBorderStrongBrush" Color="#C4D3E0" />
-          <SolidColorBrush x:Key="ThemeTextBrush" Color="#16232E" />
-          <SolidColorBrush x:Key="ThemeMutedBrush" Color="#5B6D7E" />
-          <SolidColorBrush x:Key="ThemeActionBrush" Color="#1C6FB0" />
-          <SolidColorBrush x:Key="ThemeActionFillBrush" Color="#1E6FB0" />
-          <SolidColorBrush x:Key="ThemeActionFillHoverBrush" Color="#2A80C4" />
-          <SolidColorBrush x:Key="ThemeActionFillPressedBrush" Color="#165A92" />
+          <SolidColorBrush x:Key="ThemeTopBarBrush" Color="#F8FAFC" />
+          <SolidColorBrush x:Key="ThemeInputBrush" Color="#F8FAFC" />
+          <SolidColorBrush x:Key="ThemeBorderBrush" Color="#D5E0EA" />
+          <SolidColorBrush x:Key="ThemeBorderStrongBrush" Color="#B6C6D6" />
+          <SolidColorBrush x:Key="ThemeTextBrush" Color="#121E29" />
+          <SolidColorBrush x:Key="ThemeMutedBrush" Color="#4F6274" />
+          <SolidColorBrush x:Key="ThemeSubtleBrush" Color="#65788B" />
+          <SolidColorBrush x:Key="ThemeActionBrush" Color="#1866A6" />
+          <SolidColorBrush x:Key="ThemeActionFillBrush" Color="#1B6CAE" />
+          <SolidColorBrush x:Key="ThemeActionFillHoverBrush" Color="#237AC1" />
+          <SolidColorBrush x:Key="ThemeActionFillPressedBrush" Color="#15588E" />
           <SolidColorBrush x:Key="ThemeOnActionBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="ThemeAttentionBrush" Color="#985200" />
+          <SolidColorBrush x:Key="ThemeSuccessBrush" Color="#157A52" />
+          <SolidColorBrush x:Key="ThemeSuccessSurfaceBrush" Color="#E7F7F0" />
+          <SolidColorBrush x:Key="ThemeSuccessBorderBrush" Color="#B5E2CE" />
+          <SolidColorBrush x:Key="ThemeAttentionBrush" Color="#965000" />
+          <SolidColorBrush x:Key="ThemeAttentionSurfaceBrush" Color="#FDF3E3" />
+          <SolidColorBrush x:Key="ThemeAttentionBorderBrush" Color="#E8C794" />
+          <SolidColorBrush x:Key="ThemeDangerBrush" Color="#B83232" />
+          <SolidColorBrush x:Key="ThemeDangerSurfaceBrush" Color="#FCEAEA" />
+          <SolidColorBrush x:Key="ThemeDangerBorderBrush" Color="#EBC1C1" />
+          <SolidColorBrush x:Key="ThemeBadgeBrush" Color="#EBF1F6" />
           <SolidColorBrush x:Key="ThemeControlBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="ThemeControlHoverBrush" Color="#F0F6FB" />
+          <SolidColorBrush x:Key="ThemeControlHoverBrush" Color="#F1F6FB" />
           <SolidColorBrush x:Key="ThemeControlPressedBrush" Color="#E4EDF5" />
-          <SolidColorBrush x:Key="ThemeGhostHoverBrush" Color="#EFF5FA" />
-          <SolidColorBrush x:Key="ThemeSelectionBrush" Color="#E4F0FA" />
-          <SolidColorBrush x:Key="ThemeSelectionHoverBrush" Color="#D8E9F8" />
-          <SolidColorBrush x:Key="ThemeSelectedBorderBrush" Color="#A9C8E0" />
-          <SolidColorBrush x:Key="ThemeRowHoverBrush" Color="#EFF5FA" />
-          <SolidColorBrush x:Key="ThemeTrackBrush" Color="#E2EBF2" />
-          <SolidColorBrush x:Key="ThemeSelectionTextBrush" Color="#B9D7EF" />
+          <SolidColorBrush x:Key="ThemeGhostHoverBrush" Color="#EEF4FA" />
+          <SolidColorBrush x:Key="ThemeSelectionBrush" Color="#E2EFFA" />
+          <SolidColorBrush x:Key="ThemeSelectionHoverBrush" Color="#D5E7F7" />
+          <SolidColorBrush x:Key="ThemeSelectedBorderBrush" Color="#9EC0DD" />
+          <SolidColorBrush x:Key="ThemeRowHoverBrush" Color="#F2F7FB" />
+          <SolidColorBrush x:Key="ThemeTrackBrush" Color="#DCE6F0" />
+          <SolidColorBrush x:Key="ThemeSelectionTextBrush" Color="#B5D4EE" />
 
-          <Color x:Key="SystemAccentColor">#1C6FB0</Color>
-          <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#1E6FB0" />
+          <Color x:Key="SystemAccentColor">#1866A6</Color>
+          <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#1B6CAE" />
           <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#6FA4CC" />
           <SolidColorBrush x:Key="TextOnAccentFillColorDefaultBrush" Color="#FFFFFF" />
           <SolidColorBrush x:Key="ControlFillColorDefaultBrush" Color="#FFFFFF" />
           <SolidColorBrush x:Key="ControlFillColorSecondaryBrush" Color="#F3F8FC" />
           <SolidColorBrush x:Key="ControlFillColorTertiaryBrush" Color="#EAF2F8" />
-          <SolidColorBrush x:Key="ControlStrokeColorDefaultBrush" Color="#C4D3E0" />
-          <SolidColorBrush x:Key="ControlStrokeColorSecondaryBrush" Color="#DCE5EE" />
+          <SolidColorBrush x:Key="ControlStrokeColorDefaultBrush" Color="#B6C6D6" />
+          <SolidColorBrush x:Key="ControlStrokeColorSecondaryBrush" Color="#D5E0EA" />
+          <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#5F7284" />
+          <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#4F6274" />
+          <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#5F7284" />
           <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="LayerFillColorAltBrush" Color="#F2F6FA" />
+          <SolidColorBrush x:Key="LayerFillColorAltBrush" Color="#EDF2F7" />
           <SolidColorBrush x:Key="ListBoxItemBackground" Color="Transparent" />
-          <SolidColorBrush x:Key="ListBoxItemBackgroundPointerOver" Color="#EFF5FA" />
-          <SolidColorBrush x:Key="ListBoxItemBackgroundSelected" Color="#E4F0FA" />
-          <SolidColorBrush x:Key="ListBoxItemBackgroundSelectedPointerOver" Color="#D8E9F8" />
-          <SolidColorBrush x:Key="ListBoxItemBackgroundSelectedPressed" Color="#E4F0FA" />
-          <SolidColorBrush x:Key="ListBoxItemForeground" Color="#16232E" />
-          <SolidColorBrush x:Key="ListBoxItemForegroundPointerOver" Color="#16232E" />
-          <SolidColorBrush x:Key="ListBoxItemForegroundSelected" Color="#16232E" />
+          <SolidColorBrush x:Key="ListBoxItemBackgroundPointerOver" Color="#F2F7FB" />
+          <SolidColorBrush x:Key="ListBoxItemBackgroundSelected" Color="#E2EFFA" />
+          <SolidColorBrush x:Key="ListBoxItemBackgroundSelectedPointerOver" Color="#D5E7F7" />
+          <SolidColorBrush x:Key="ListBoxItemBackgroundSelectedPressed" Color="#E2EFFA" />
+          <SolidColorBrush x:Key="ListBoxItemForeground" Color="#121E29" />
+          <SolidColorBrush x:Key="ListBoxItemForegroundPointerOver" Color="#121E29" />
+          <SolidColorBrush x:Key="ListBoxItemForegroundSelected" Color="#121E29" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
 
@@ -148,7 +174,7 @@
     <FluentTheme />
     <Style Selector="Window">
       <Setter Property="Background" Value="{DynamicResource ThemeBackgroundBrush}" />
-      <Setter Property="FontFamily" Value="Fira Sans, Cantarell, DejaVu Sans" />
+      <Setter Property="FontFamily" Value="Fira Sans, Inter, Cantarell, DejaVu Sans" />
       <Setter Property="FontSize" Value="14" />
       <Setter Property="Foreground" Value="{DynamicResource ThemeTextBrush}" />
     </Style>
@@ -156,9 +182,9 @@
       <Setter Property="LetterSpacing" Value="0" />
     </Style>
     <Style Selector="TextBlock.h1">
-      <Setter Property="FontSize" Value="26" />
+      <Setter Property="FontSize" Value="24" />
       <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="LineHeight" Value="32" />
+      <Setter Property="LineHeight" Value="30" />
     </Style>
     <Style Selector="TextBlock.muted">
       <Setter Property="Foreground" Value="{DynamicResource ThemeMutedBrush}" />
@@ -166,10 +192,34 @@
     <Style Selector="SelectableTextBlock.muted">
       <Setter Property="Foreground" Value="{DynamicResource ThemeMutedBrush}" />
     </Style>
+    <Style Selector="TextBlock.subtle">
+      <Setter Property="Foreground" Value="{DynamicResource ThemeSubtleBrush}" />
+    </Style>
+    <Style Selector="SelectableTextBlock.mono">
+      <Setter Property="FontFamily" Value="JetBrains Mono, Fira Code, DejaVu Sans Mono, monospace" />
+      <Setter Property="FontSize" Value="12.5" />
+    </Style>
     <Style Selector="TextBlock.section">
       <Setter Property="FontSize" Value="13" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Foreground" Value="{DynamicResource ThemeTextBrush}" />
+    </Style>
+
+    <Style Selector="Border.pill">
+      <Setter Property="Background" Value="{DynamicResource ThemeBadgeBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="Padding" Value="6,2" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.pill.ok">
+      <Setter Property="Background" Value="{DynamicResource ThemeSuccessSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeSuccessBorderBrush}" />
+    </Style>
+    <Style Selector="Border.pill.attention">
+      <Setter Property="Background" Value="{DynamicResource ThemeAttentionSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeAttentionBorderBrush}" />
     </Style>
 
     <Style Selector="Button">
@@ -177,9 +227,9 @@
       <Setter Property="Foreground" Value="{DynamicResource ThemeTextBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorderStrongBrush}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="Padding" Value="14,8" />
-      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="Padding" Value="13,7" />
+      <Setter Property="MinHeight" Value="33" />
       <Setter Property="FontSize" Value="13" />
       <Setter Property="FontWeight" Value="Medium" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -190,6 +240,10 @@
     </Style>
     <Style Selector="Button:pressed">
       <Setter Property="Background" Value="{DynamicResource ThemeControlPressedBrush}" />
+    </Style>
+    <Style Selector="Button:focus-visible">
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeActionBrush}" />
+      <Setter Property="BorderThickness" Value="1.5" />
     </Style>
     <Style Selector="Button:disabled">
       <Setter Property="Opacity" Value="0.45" />
@@ -218,38 +272,57 @@
       <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorderBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource ThemeTextBrush}" />
     </Style>
+    <Style Selector="Button.danger-ghost">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource ThemeMutedBrush}" />
+      <Setter Property="FontWeight" Value="Normal" />
+    </Style>
+    <Style Selector="Button.danger-ghost:pointerover">
+      <Setter Property="Background" Value="{DynamicResource ThemeDangerSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeDangerBorderBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource ThemeDangerBrush}" />
+    </Style>
     <Style Selector="Button.row-icon">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="BorderThickness" Value="1" />
       <Setter Property="Padding" Value="5" />
-      <Setter Property="MinHeight" Value="24" />
-      <Setter Property="MinWidth" Value="24" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="MinWidth" Value="26" />
       <Setter Property="CornerRadius" Value="6" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="Opacity" Value="0" />
+      <Setter Property="IsHitTestVisible" Value="False" />
     </Style>
     <Style Selector="ListBoxItem:pointerover Button.row-icon">
       <Setter Property="Opacity" Value="1" />
+      <Setter Property="IsHitTestVisible" Value="True" />
     </Style>
     <Style Selector="Button.row-icon:focus">
       <Setter Property="Opacity" Value="1" />
+      <Setter Property="IsHitTestVisible" Value="True" />
     </Style>
     <Style Selector="Button.row-icon:pointerover">
       <Setter Property="Opacity" Value="1" />
+      <Setter Property="IsHitTestVisible" Value="True" />
       <Setter Property="Background" Value="{DynamicResource ThemeGhostHoverBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorderBrush}" />
+    </Style>
+    <Style Selector="Button.row-icon.danger:pointerover">
+      <Setter Property="Background" Value="{DynamicResource ThemeDangerSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeDangerBorderBrush}" />
     </Style>
     <Style Selector="Button.icon-button">
       <Setter Property="Background" Value="{DynamicResource ThemeControlBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorderStrongBrush}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="CornerRadius" Value="7" />
       <Setter Property="Padding" Value="8" />
-      <Setter Property="MinWidth" Value="36" />
-      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="MinWidth" Value="35" />
+      <Setter Property="MinHeight" Value="33" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
@@ -257,8 +330,52 @@
       <Setter Property="Background" Value="{DynamicResource ThemeControlHoverBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource ThemeActionBrush}" />
     </Style>
-    <Style Selector="Button.icon-button.active">
-      <Setter Property="Background" Value="{DynamicResource ThemeGhostHoverBrush}" />
+
+    <Style Selector="Button.step-tab">
+      <Setter Property="Background" Value="{DynamicResource ThemeSurfaceBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource ThemeTextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Padding" Value="9,8" />
+      <Setter Property="MinHeight" Value="52" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.step-tab:pointerover">
+      <Setter Property="Background" Value="{DynamicResource ThemeControlHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorderStrongBrush}" />
+    </Style>
+    <Style Selector="Button.step-tab.active">
+      <Setter Property="Background" Value="{DynamicResource ThemeSelectionBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeActionBrush}" />
+      <Setter Property="BorderThickness" Value="1.5" />
+    </Style>
+    <Style Selector="Button.step-tab.active:pointerover">
+      <Setter Property="Background" Value="{DynamicResource ThemeSelectionHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeActionBrush}" />
+    </Style>
+
+    <Style Selector="Border.step-dot">
+      <Setter Property="Width" Value="18" />
+      <Setter Property="Height" Value="18" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Background" Value="{DynamicResource ThemeBadgeBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorderStrongBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.step-dot.ok">
+      <Setter Property="Background" Value="{DynamicResource ThemeSuccessSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeSuccessBrush}" />
+    </Style>
+    <Style Selector="Border.step-dot.attention">
+      <Setter Property="Background" Value="{DynamicResource ThemeAttentionSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeAttentionBrush}" />
+    </Style>
+    <Style Selector="Border.step-dot.current">
+      <Setter Property="Background" Value="{DynamicResource ThemeSelectionBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource ThemeActionBrush}" />
     </Style>
 
@@ -267,10 +384,10 @@
       <Setter Property="Foreground" Value="{DynamicResource ThemeTextBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorderStrongBrush}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="Padding" Value="11,8" />
-      <Setter Property="MinHeight" Value="36" />
-      <Setter Property="FontSize" Value="14" />
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="Padding" Value="11,7" />
+      <Setter Property="MinHeight" Value="35" />
+      <Setter Property="FontSize" Value="13.5" />
       <Setter Property="CaretBrush" Value="{DynamicResource ThemeActionBrush}" />
       <Setter Property="SelectionBrush" Value="{DynamicResource ThemeSelectionTextBrush}" />
     </Style>
@@ -279,6 +396,17 @@
     </Style>
     <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
       <Setter Property="BorderBrush" Value="{DynamicResource ThemeActionBrush}" />
+      <Setter Property="BorderThickness" Value="1.5" />
+    </Style>
+
+    <Style Selector="ComboBox">
+      <Setter Property="Background" Value="{DynamicResource ThemeInputBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource ThemeTextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorderStrongBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="MinHeight" Value="33" />
+      <Setter Property="FontSize" Value="13" />
     </Style>
 
     <Style Selector="ListBox">
@@ -305,10 +433,11 @@
       <Setter Property="Foreground" Value="{DynamicResource ThemeAttentionBrush}" />
     </Style>
     <Style Selector="TextBlock.status">
+      <Setter Property="FontSize" Value="12" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="TextBlock.ok">
-      <Setter Property="Foreground" Value="{DynamicResource ThemeActionBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource ThemeSuccessBrush}" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
   </Application.Styles>

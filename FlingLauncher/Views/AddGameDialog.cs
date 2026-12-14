@@ -1,8 +1,12 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using FlingLauncher.Linux;
 using FlingLauncher.Services;
+using IOPath = System.IO.Path;
 
 namespace FlingLauncher.Views;
 
@@ -10,88 +14,463 @@ namespace FlingLauncher.Views;
 public sealed class AddGameDialog : Window
 {
     static readonly string NewProfileItem = "New profile…";
+    static readonly string PickInstalledProtonItem = "Choose installed Proton…";
 
     readonly LibraryStore _store;
-    readonly TextBox _name = new() { PlaceholderText = "Game name" };
-    readonly TextBox _exe = new() { PlaceholderText = "/absolute/path/game.exe" };
-    readonly TextBox _runningExe = new() { PlaceholderText = "Optional launcher stub EXE" };
-    readonly ComboBox _profile = new();
-    readonly TextBox _profileLabel = new() { PlaceholderText = "Profile label" };
-    readonly TextBox _prefixRoot = new() { PlaceholderText = "/absolute/prefix (drive_c, system.reg, pfx)" };
-    readonly TextBox _protonDir = new() { PlaceholderText = "/absolute/Proton directory (contains proton)" };
-    readonly CheckBox _owned = new() { Content = "Create dedicated app-owned prefix (runs Prepare prefix)" };
-    readonly TextBlock _error = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+    readonly IReadOnlyList<(string Name, string Path)> _installedProtons;
 
-    public AddGameDialog(LibraryStore store)
+    readonly TextBox _exe = new() { Name = "GameExeBox", PlaceholderText = "/path/to/game.exe" };
+    readonly TextBox _name = new() { Name = "GameNameBox", PlaceholderText = "Game name" };
+    readonly TextBox _runningExe = new() { Name = "RunningExeBox", PlaceholderText = "Optional launcher stub .exe" };
+    readonly StackPanel _runningExeBody = new() { Spacing = 6, IsVisible = false };
+    readonly Avalonia.Controls.Shapes.Path _advancedChevronClosed;
+    readonly Avalonia.Controls.Shapes.Path _advancedChevronOpen;
+
+    readonly ComboBox _profile = new() { Name = "ProfilePicker", HorizontalAlignment = HorizontalAlignment.Stretch };
+    readonly Border _existingProfileSummary = new() { IsVisible = false, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(12, 10) };
+    readonly SelectableTextBlock _existingPrefixText = new() { Classes = { "mono" }, TextWrapping = TextWrapping.Wrap };
+    readonly SelectableTextBlock _existingProtonText = new() { Classes = { "mono" }, TextWrapping = TextWrapping.Wrap };
+
+    readonly StackPanel _newProfilePanel = new() { Name = "NewProfilePanel", Spacing = 10 };
+    readonly TextBox _profileLabel = new() { Name = "ProfileLabelBox", PlaceholderText = "e.g. Main Proton prefix" };
+    readonly RadioButton _ownedMode = new() { Name = "OwnedPrefixRadio", Content = "Create app-owned prefix", GroupName = "PrefixMode", IsChecked = true };
+    readonly RadioButton _existingMode = new() { Name = "ExistingPrefixRadio", Content = "Use existing prefix", GroupName = "PrefixMode" };
+    readonly Border _ownedHintBox = new() { CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(1), Padding = new Thickness(10, 8) };
+    readonly StackPanel _existingPrefixRow = new() { Name = "ExistingPrefixRow", Spacing = 4, IsVisible = false };
+    readonly TextBox _prefixRoot = new() { Name = "PrefixRootBox", PlaceholderText = "/path/to/prefix (drive_c + system.reg)" };
+
+    readonly ComboBox _protonPicker = new() { Name = "ProtonPicker", HorizontalAlignment = HorizontalAlignment.Stretch };
+    readonly TextBox _protonDir = new() { Name = "ProtonDirBox", PlaceholderText = "/path/to/Proton (contains proton)" };
+
+    readonly Border _errorBanner = new() { Name = "ErrorBanner", IsVisible = false, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(12, 9) };
+    readonly TextBlock _error = new() { Name = "ErrorText", TextWrapping = TextWrapping.Wrap, Classes = { "attention" }, FontSize = 12.5 };
+
+    bool _syncingProtonPicker;
+
+    public AddGameDialog(LibraryStore store, IReadOnlyList<(string Name, string Path)>? installedProtons = null)
     {
         _store = store;
-        Title = "Add game";
-        Width = 560;
-        Height = 520;
+        _installedProtons = installedProtons ?? PrefixPreparer.DiscoverInstalledProtons();
+
+        Title = "Add local game";
+        Width = 610;
+        Height = 740;
+        MinWidth = 480;
+        MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
+        _advancedChevronClosed = MakeChevron("M 4,2 L 8.5,6 L 4,10", visible: true);
+        _advancedChevronOpen = MakeChevron("M 2,4 L 6,8.5 L 10,4", visible: false);
+
+        // Bind semantic theme brushes dynamically so Light and Dark both match MainWindow.
+        BindResource(_existingProfileSummary, Border.BackgroundProperty, "ThemeCardBrush");
+        BindResource(_existingProfileSummary, Border.BorderBrushProperty, "ThemeBorderBrush");
+        BindResource(_ownedHintBox, Border.BackgroundProperty, "ThemeCardBrush");
+        BindResource(_ownedHintBox, Border.BorderBrushProperty, "ThemeBorderBrush");
+        BindResource(_errorBanner, Border.BackgroundProperty, "ThemeAttentionSurfaceBrush");
+        BindResource(_errorBanner, Border.BorderBrushProperty, "ThemeAttentionBorderBrush");
+
+        // Populate profile selector
         _profile.Items.Add(NewProfileItem);
         foreach (var profile in store.Profiles)
             _profile.Items.Add($"{profile.Label} — {profile.PrefixRoot}");
         _profile.SelectedIndex = 0;
         _profile.SelectionChanged += (_, _) => UpdateProfileFields();
 
-        var fields = new StackPanel { Spacing = 8, Margin = new Thickness(16) };
-        void Row(string label, Control control)
-        {
-            fields.Children.Add(new TextBlock { Text = label });
-            fields.Children.Add(control);
-        }
-        Row("Name", _name);
-        Row("Game EXE (absolute)", _exe);
-        Row("Running EXE (optional)", _runningExe);
-        Row("Runtime profile", _profile);
-        Row("New profile label", _profileLabel);
-        Row("New profile prefix root", _prefixRoot);
-        Row("New profile Proton directory", _protonDir);
-        fields.Children.Add(_owned);
-        fields.Children.Add(_error);
+        _ownedMode.IsCheckedChanged += (_, _) => UpdateProfileFields();
+        _existingMode.IsCheckedChanged += (_, _) => UpdateProfileFields();
 
-        var save = new Button { Content = "Save" };
-        var cancel = new Button { Content = "Cancel", IsCancel = true };
-        save.Click += (_, _) => Save();
+        // Populate installed Proton picker (never auto-selects a build)
+        _protonPicker.Items.Add(PickInstalledProtonItem);
+        foreach (var (name, _) in _installedProtons)
+            _protonPicker.Items.Add(name);
+        _protonPicker.SelectedIndex = 0;
+        _protonPicker.SelectionChanged += (_, _) =>
+        {
+            if (_syncingProtonPicker) return;
+            if (_protonPicker.SelectedIndex > 0)
+                _protonDir.Text = _installedProtons[_protonPicker.SelectedIndex - 1].Path;
+        };
+
+        // ---- Header ----
+        var header = new Border { BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(20, 15) };
+        BindResource(header, Border.BackgroundProperty, "ThemeTopBarBrush");
+        BindResource(header, Border.BorderBrushProperty, "ThemeBorderBrush");
+        var headerStack = new StackPanel { Spacing = 3 };
+        headerStack.Children.Add(new TextBlock { Text = "Add local game", FontSize = 17, FontWeight = FontWeight.SemiBold });
+        headerStack.Children.Add(new TextBlock
+        {
+            Text = "Register a Windows executable and pair it with a Wine/Proton prefix.",
+            Classes = { "muted" },
+            FontSize = 12.5,
+            TextWrapping = TextWrapping.Wrap,
+        });
+        header.Child = headerStack;
+
+        // ---- Card 1: Game ----
+        var gameStack = new StackPanel { Spacing = 10 };
+        gameStack.Children.Add(new TextBlock { Text = "Game", Classes = { "section" } });
+        gameStack.Children.Add(FieldRow("Game executable (.exe)", InputWithBrowse(_exe, "Browse…", BrowseGameExeAsync)));
+        gameStack.Children.Add(FieldRow("Game name", _name));
+
+        // Optional Running EXE disclosure
+        var advancedToggle = new Button
+        {
+            Classes = { "ghost" },
+            Padding = new Thickness(4, 4),
+            MinHeight = 26,
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        var advHeader = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        var chevronHost = new Grid { Width = 12, Height = 12 };
+        chevronHost.Children.Add(_advancedChevronClosed);
+        chevronHost.Children.Add(_advancedChevronOpen);
+        advHeader.Children.Add(chevronHost);
+        advHeader.Children.Add(new TextBlock { Text = "Launcher stub / Running EXE (optional)", Classes = { "muted" }, FontSize = 12 });
+        advancedToggle.Content = advHeader;
+        advancedToggle.Click += (_, _) =>
+        {
+            var open = !_runningExeBody.IsVisible;
+            _runningExeBody.IsVisible = open;
+            _advancedChevronClosed.IsVisible = !open;
+            _advancedChevronOpen.IsVisible = open;
+        };
+        _runningExeBody.Children.Add(new TextBlock
+        {
+            Text = "Only needed if Game EXE launches a separate game binary so the launcher knows which .exe to detect.",
+            Classes = { "muted" },
+            FontSize = 11.5,
+            TextWrapping = TextWrapping.Wrap,
+        });
+        _runningExeBody.Children.Add(InputWithBrowse(_runningExe, "Browse…", BrowseRunningExeAsync));
+        gameStack.Children.Add(advancedToggle);
+        gameStack.Children.Add(_runningExeBody);
+        var gameCard = Card(gameStack);
+
+        // ---- Card 2: Runtime prefix ----
+        var prefixStack = new StackPanel { Spacing = 12 };
+        prefixStack.Children.Add(new TextBlock { Text = "Runtime prefix", Classes = { "section" } });
+        prefixStack.Children.Add(FieldRow("Profile", _profile));
+
+        // Existing profile summary (visible when an existing profile is selected)
+        var summaryGrid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("70,*"),
+            RowDefinitions = new RowDefinitions("Auto,Auto"),
+        };
+        var pLbl = new TextBlock { Text = "Prefix", Classes = { "muted" }, FontSize = 12, Margin = new Thickness(0, 0, 8, 6) };
+        Grid.SetRow(pLbl, 0); Grid.SetColumn(pLbl, 0);
+        _existingPrefixText.Margin = new Thickness(0, 0, 0, 6);
+        Grid.SetRow(_existingPrefixText, 0); Grid.SetColumn(_existingPrefixText, 1);
+        var rLbl = new TextBlock { Text = "Proton", Classes = { "muted" }, FontSize = 12, Margin = new Thickness(0, 0, 8, 0) };
+        Grid.SetRow(rLbl, 1); Grid.SetColumn(rLbl, 0);
+        Grid.SetRow(_existingProtonText, 1); Grid.SetColumn(_existingProtonText, 1);
+        summaryGrid.Children.Add(pLbl);
+        summaryGrid.Children.Add(_existingPrefixText);
+        summaryGrid.Children.Add(rLbl);
+        summaryGrid.Children.Add(_existingProtonText);
+        _existingProfileSummary.Child = summaryGrid;
+        prefixStack.Children.Add(_existingProfileSummary);
+
+        // New profile controls (visible only when "New profile…" is selected)
+        _newProfilePanel.Children.Add(FieldRow("Profile label", _profileLabel));
+
+        var modeRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18 };
+        modeRow.Children.Add(_ownedMode);
+        modeRow.Children.Add(_existingMode);
+        _newProfilePanel.Children.Add(modeRow);
+
+        var ownedHintStack = new StackPanel { Spacing = 2 };
+        ownedHintStack.Children.Add(new TextBlock
+        {
+            Text = "Prefix will be created under fling-launcher/prefixes/<id> when you run Prepare prefix.",
+            Classes = { "muted" },
+            FontSize = 11.5,
+            TextWrapping = TextWrapping.Wrap,
+        });
+        _ownedHintBox.Child = ownedHintStack;
+        _newProfilePanel.Children.Add(_ownedHintBox);
+
+        _existingPrefixRow.Children.Add(new TextBlock { Text = "Existing prefix directory", Classes = { "muted" }, FontSize = 12 });
+        _existingPrefixRow.Children.Add(InputWithBrowse(_prefixRoot, "Browse…", BrowsePrefixFolderAsync));
+        _existingPrefixRow.Children.Add(new TextBlock
+        {
+            Text = "Accepts a Wine/Proton/UMU prefix (with drive_c and system.reg) or a compatdata folder.",
+            Classes = { "muted" },
+            FontSize = 11.5,
+            TextWrapping = TextWrapping.Wrap,
+        });
+        _newProfilePanel.Children.Add(_existingPrefixRow);
+
+        var protonStack = new StackPanel { Spacing = 6 };
+        protonStack.Children.Add(new TextBlock { Text = "Proton directory", Classes = { "muted" }, FontSize = 12 });
+        if (_installedProtons.Count > 0)
+            protonStack.Children.Add(_protonPicker);
+        protonStack.Children.Add(InputWithBrowse(_protonDir, "Browse…", BrowseProtonFolderAsync));
+        _newProfilePanel.Children.Add(protonStack);
+
+        prefixStack.Children.Add(_newProfilePanel);
+        var prefixCard = Card(prefixStack);
+
+        // Error banner (hidden when empty)
+        _errorBanner.Child = _error;
+
+        var bodyStack = new StackPanel { Spacing = 12, Margin = new Thickness(20, 14) };
+        bodyStack.Children.Add(gameCard);
+        bodyStack.Children.Add(prefixCard);
+        bodyStack.Children.Add(_errorBanner);
+        var scroll = new ScrollViewer { Content = bodyStack };
+
+        // ---- Pinned Footer ----
+        var footer = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(20, 12) };
+        BindResource(footer, Border.BackgroundProperty, "ThemeTopBarBrush");
+        BindResource(footer, Border.BorderBrushProperty, "ThemeBorderBrush");
+        var cancel = new Button { Name = "CancelButton", Content = "Cancel", IsCancel = true };
+        var save = new Button { Name = "SaveButton", Content = "Add game", IsDefault = true, Classes = { "primary" } };
         cancel.Click += (_, _) => Close(null);
+        save.Click += (_, _) => Save();
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Right,
             Spacing = 8,
         };
-        buttons.Children.Add(save);
         buttons.Children.Add(cancel);
-        fields.Children.Add(buttons);
-        Content = new ScrollViewer { Content = fields };
+        buttons.Children.Add(save);
+        footer.Child = buttons;
+
+        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
+        Grid.SetRow(header, 0);
+        Grid.SetRow(scroll, 1);
+        Grid.SetRow(footer, 2);
+        root.Children.Add(header);
+        root.Children.Add(scroll);
+        root.Children.Add(footer);
+        Content = root;
+
         UpdateProfileFields();
     }
+
+    Border Card(Control content)
+    {
+        var border = new Border
+        {
+            CornerRadius = new CornerRadius(10),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(15, 13),
+            Child = content,
+        };
+        BindResource(border, Border.BackgroundProperty, "ThemeSurfaceBrush");
+        BindResource(border, Border.BorderBrushProperty, "ThemeBorderBrush");
+        return border;
+    }
+
+    static StackPanel FieldRow(string label, Control control)
+    {
+        var group = new StackPanel { Spacing = 4 };
+        group.Children.Add(new TextBlock { Text = label, Classes = { "muted" }, FontSize = 12 });
+        group.Children.Add(control);
+        return group;
+    }
+
+    static Grid InputWithBrowse(TextBox box, string buttonText, Func<Task> onBrowse)
+    {
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        Grid.SetColumn(box, 0);
+        var btn = new Button
+        {
+            Content = buttonText,
+            Margin = new Thickness(8, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Stretch,
+        };
+        btn.Click += async (_, _) => await onBrowse();
+        Grid.SetColumn(btn, 1);
+        grid.Children.Add(box);
+        grid.Children.Add(btn);
+        return grid;
+    }
+
+    Avalonia.Controls.Shapes.Path MakeChevron(string data, bool visible)
+    {
+        var path = new Avalonia.Controls.Shapes.Path
+        {
+            Data = Geometry.Parse(data),
+            Width = 12,
+            Height = 12,
+            Stretch = Stretch.Uniform,
+            Fill = Brushes.Transparent,
+            StrokeThickness = 1.6,
+            StrokeLineCap = PenLineCap.Round,
+            StrokeJoin = PenLineJoin.Round,
+            IsVisible = visible,
+        };
+        BindResource(path, Shape.StrokeProperty, "ThemeMutedBrush");
+        return path;
+    }
+
+    void BindResource(AvaloniaObject target, AvaloniaProperty property, string key) =>
+        target.Bind(property, this.GetResourceObservable(key));
+
+    // ---- File & Folder Pickers ----
+
+    async Task BrowseGameExeAsync()
+    {
+        var path = await PickExeAsync("Select game executable");
+        if (path is null) return;
+        _exe.Text = path;
+        if (string.IsNullOrWhiteSpace(_name.Text))
+            _name.Text = SuggestGameName(path);
+        if (string.IsNullOrWhiteSpace(_profileLabel.Text) && !string.IsNullOrWhiteSpace(_name.Text))
+            _profileLabel.Text = _name.Text.Trim();
+        ClearError();
+    }
+
+    async Task BrowseRunningExeAsync()
+    {
+        var path = await PickExeAsync("Select running game executable");
+        if (path is null) return;
+        _runningExe.Text = path;
+        ClearError();
+    }
+
+    async Task BrowsePrefixFolderAsync()
+    {
+        var path = await PickFolderAsync("Select existing Wine/Proton prefix");
+        if (path is null) return;
+        if (TryNormalizeExistingPrefix(path, out var canonical, out _))
+        {
+            _prefixRoot.Text = canonical;
+            // Auto-fill Proton directory when config_info is present in the prefix or its compatdata parent.
+            if (string.IsNullOrWhiteSpace(_protonDir.Text))
+            {
+                var detectedProton = PrefixPreparer.ProtonDirFromConfigInfo(canonical)
+                    ?? PrefixPreparer.ProtonDirFromConfigInfo(IOPath.GetDirectoryName(canonical) ?? "");
+                if (detectedProton is not null)
+                    SetProtonText(detectedProton);
+            }
+        }
+        else
+        {
+            _prefixRoot.Text = path;
+        }
+        ClearError();
+    }
+
+    async Task BrowseProtonFolderAsync()
+    {
+        var path = await PickFolderAsync("Select installed Proton directory");
+        if (path is null) return;
+        SetProtonText(path);
+        ClearError();
+    }
+
+    void SetProtonText(string path)
+    {
+        _protonDir.Text = path;
+        _syncingProtonPicker = true;
+        var canonical = LinuxProcess.Canonical(path) ?? path.TrimEnd('/');
+        var matchIdx = -1;
+        for (var i = 0; i < _installedProtons.Count; i++)
+        {
+            if (string.Equals(_installedProtons[i].Path, canonical, StringComparison.Ordinal))
+            {
+                matchIdx = i + 1;
+                break;
+            }
+        }
+        _protonPicker.SelectedIndex = matchIdx > 0 ? matchIdx : 0;
+        _syncingProtonPicker = false;
+    }
+
+    async Task<string?> PickExeAsync(string title)
+    {
+        if (StorageProvider is not { CanOpen: true } sp) return null;
+        var files = await sp.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = title,
+            AllowMultiple = false,
+            FileTypeFilter =
+            [
+                new FilePickerFileType("Windows executables") { Patterns = ["*.exe", "*.EXE"] },
+                FilePickerFileTypes.All,
+            ],
+        });
+        return files.FirstOrDefault()?.TryGetLocalPath();
+    }
+
+    async Task<string?> PickFolderAsync(string title)
+    {
+        if (StorageProvider is not { CanPickFolder: true } sp) return null;
+        var folders = await sp.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = title,
+            AllowMultiple = false,
+        });
+        return folders.FirstOrDefault()?.TryGetLocalPath();
+    }
+
+    internal static string SuggestGameName(string exePath)
+    {
+        var stem = IOPath.GetFileNameWithoutExtension(exePath)?.Trim() ?? "";
+        var generic = stem.Equals("game", StringComparison.OrdinalIgnoreCase)
+            || stem.Equals("launcher", StringComparison.OrdinalIgnoreCase)
+            || stem.Equals("start", StringComparison.OrdinalIgnoreCase)
+            || stem.Equals("play", StringComparison.OrdinalIgnoreCase);
+        if (generic || stem.Length == 0)
+        {
+            var parent = IOPath.GetFileName(IOPath.GetDirectoryName(exePath) ?? "");
+            if (!string.IsNullOrWhiteSpace(parent)) return parent;
+        }
+        return stem.Replace('_', ' ');
+    }
+
+    // ---- Dynamic visibility ----
 
     void UpdateProfileFields()
     {
         var creating = _profile.SelectedIndex <= 0;
-        _profileLabel.IsEnabled = creating;
-        _prefixRoot.IsEnabled = creating && _owned.IsChecked != true;
-        _protonDir.IsEnabled = creating;
-        _owned.IsEnabled = creating;
+        _newProfilePanel.IsVisible = creating;
+        _existingProfileSummary.IsVisible = !creating;
+        if (!creating && _profile.SelectedIndex - 1 < _store.Profiles.Count)
+        {
+            var selected = _store.Profiles[_profile.SelectedIndex - 1];
+            _existingPrefixText.Text = selected.PrefixRoot;
+            _existingProtonText.Text = string.IsNullOrWhiteSpace(selected.ProtonDir) ? "not set" : selected.ProtonDir;
+        }
+        var owned = _ownedMode.IsChecked == true;
+        _ownedHintBox.IsVisible = creating && owned;
+        _existingPrefixRow.IsVisible = creating && !owned;
     }
+
+    // ---- Validation & Save ----
 
     void Save()
     {
         try
         {
+            ClearError();
             var name = _name.Text?.Trim() ?? "";
-            if (name.Length == 0) { Fail("Enter a game name."); return; }
-            if (!TryAbsoluteFile(_exe.Text, out var exe)) { Fail("Game EXE must be an existing absolute path."); return; }
+            if (!TryAbsoluteExe(_exe.Text, out var exe, out var exeError))
+            {
+                Fail($"Game EXE: {exeError}");
+                return;
+            }
+            if (name.Length == 0)
+            {
+                Fail("Enter a game name.");
+                return;
+            }
             var running = "";
             if (!string.IsNullOrWhiteSpace(_runningExe.Text))
             {
-                if (!TryAbsoluteFile(_runningExe.Text, out running)) { Fail("Running EXE must be an existing absolute path."); return; }
+                if (!TryAbsoluteExe(_runningExe.Text, out running, out var runError))
+                {
+                    Fail($"Running EXE: {runError}");
+                    return;
+                }
             }
 
-            PrefixProfile? profile;
+            PrefixProfile profile;
             if (_profile.SelectedIndex > 0)
             {
                 profile = _store.Profiles[_profile.SelectedIndex - 1];
@@ -99,15 +478,16 @@ public sealed class AddGameDialog : Window
             else
             {
                 var label = _profileLabel.Text?.Trim() ?? "";
-                if (label.Length == 0) { Fail("Enter a label for the new profile."); return; }
+                if (label.Length == 0) label = name;
                 var proton = _protonDir.Text?.Trim() ?? "";
-                if (proton.Length == 0 || !Path.IsPathRooted(proton) || !Directory.Exists(proton)
-                    || !File.Exists(Path.Combine(proton, "proton")))
+                if (proton.Length == 0 || !IOPath.IsPathRooted(proton) || !Directory.Exists(proton)
+                    || !File.Exists(IOPath.Combine(proton, "proton")))
                 {
-                    Fail("Proton directory must be an absolute installed Proton directory containing an executable `proton`.");
+                    Fail("Choose an installed Proton directory containing the `proton` executable.");
                     return;
                 }
-                var owned = _owned.IsChecked == true;
+                proton = LinuxProcess.Canonical(proton) ?? IOPath.GetFullPath(proton).TrimEnd('/');
+                var owned = _ownedMode.IsChecked == true;
                 var id = Guid.NewGuid();
                 string prefix;
                 if (owned)
@@ -116,37 +496,39 @@ public sealed class AddGameDialog : Window
                 }
                 else
                 {
-                    prefix = _prefixRoot.Text?.Trim() ?? "";
-                    if (!IsValidExistingPrefix(prefix))
+                    var rawPrefix = _prefixRoot.Text?.Trim() ?? "";
+                    if (!TryNormalizeExistingPrefix(rawPrefix, out prefix, out var prefixError))
                     {
-                        Fail("Existing prefix must be absolute with drive_c, system.reg, and pfx resolving to itself or an inner prefix.");
+                        Fail(prefixError);
                         return;
                     }
                 }
-                // Reuse an existing profile for the same canonical prefix; never register a second Proton.
+
+                // Reuse an existing profile for the same canonical prefix; never register a conflicting Proton.
                 var identity = Library.CanonicalPrefixIdentity(prefix);
-                if (identity is not null)
+                PrefixProfile? same = identity is null
+                    ? null
+                    : _store.Profiles.FirstOrDefault(p => Library.CanonicalPrefixIdentity(p.PrefixRoot) == identity);
+                if (same is not null)
                 {
-                    var same = _store.Profiles.FirstOrDefault(p =>
-                        Library.CanonicalPrefixIdentity(p.PrefixRoot) == identity);
-                    if (same is not null)
+                    var sameProton = string.IsNullOrWhiteSpace(same.ProtonDir)
+                        ? ""
+                        : (LinuxProcess.Canonical(same.ProtonDir) ?? IOPath.GetFullPath(same.ProtonDir).TrimEnd('/'));
+                    if (sameProton == proton)
                     {
-                        if (Path.GetFullPath(same.ProtonDir) == Path.GetFullPath(proton))
-                        {
-                            profile = same;
-                        }
-                        else
-                        {
-                            Fail($"A profile for this prefix already uses a different Proton ({same.ProtonDir}); select it or choose another prefix.");
-                            return;
-                        }
+                        profile = same;
+                    }
+                    else if (sameProton.Length == 0)
+                    {
+                        var updated = same with { ProtonDir = proton };
+                        var idx = _store.Profiles.FindIndex(p => p.Id == same.Id);
+                        if (idx >= 0) _store.Profiles[idx] = updated;
+                        profile = updated;
                     }
                     else
                     {
-                        profile = new PrefixProfile
-                        {
-                            Id = id, Label = label, PrefixRoot = prefix, ProtonDir = proton, Owned = owned,
-                        };
+                        Fail($"A profile for this prefix already uses a different Proton ({same.ProtonDir}); select it or choose another prefix.");
+                        return;
                     }
                 }
                 else
@@ -155,8 +537,8 @@ public sealed class AddGameDialog : Window
                     {
                         Id = id, Label = label, PrefixRoot = prefix, ProtonDir = proton, Owned = owned,
                     };
+                    _store.Profiles.Add(profile);
                 }
-                if (!_store.Profiles.Any(p => p.Id == profile.Id)) _store.Profiles.Add(profile);
             }
 
             _store.LocalGames.Add(new LocalGame
@@ -175,37 +557,92 @@ public sealed class AddGameDialog : Window
         }
     }
 
-    void Fail(string message) => _error.Text = message;
+    void Fail(string message)
+    {
+        _error.Text = message;
+        _errorBanner.IsVisible = true;
+    }
 
-    static bool TryAbsoluteFile(string? raw, out string path)
+    void ClearError()
+    {
+        _error.Text = "";
+        _errorBanner.IsVisible = false;
+    }
+
+    internal static bool TryAbsoluteExe(string? raw, out string path, out string error)
     {
         path = raw?.Trim() ?? "";
-        if (path.Length == 0 || !Path.IsPathRooted(path) || !File.Exists(path)) return false;
-        path = Path.GetFullPath(path);
+        error = "";
+        if (path.Length == 0 || !IOPath.IsPathRooted(path) || !File.Exists(path))
+        {
+            error = "must be an existing absolute file path.";
+            return false;
+        }
+        if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            error = "must point to a Windows .exe file.";
+            return false;
+        }
+        path = IOPath.GetFullPath(path);
         return true;
     }
 
-    static bool IsValidExistingPrefix(string prefix)
+    internal static bool IsValidExistingPrefix(string prefix) =>
+        TryNormalizeExistingPrefix(prefix, out _, out _);
+
+    /// <summary>Validates an existing prefix directory and normalizes compatdata wrappers to their inner pfx.
+    /// Accepts standard Wine/Proton prefixes (drive_c + system.reg, with or without an inner pfx -> . symlink)
+    /// as well as Steam/UMU compatdata folders holding pfx/drive_c + pfx/system.reg.</summary>
+    internal static bool TryNormalizeExistingPrefix(string prefix, out string canonical, out string error)
     {
-        if (prefix.Length == 0 || !Path.IsPathRooted(prefix) || !Directory.Exists(prefix)) return false;
-        if (!Directory.Exists(Path.Combine(prefix, "drive_c"))) return false;
-        if (!File.Exists(Path.Combine(prefix, "system.reg"))) return false;
-        var pfx = Path.Combine(prefix, "pfx");
-        if (!File.Exists(pfx) && !Directory.Exists(pfx)) return false;
-        var rootFull = LinuxProcess.Canonical(prefix);
-        if (rootFull is null) return false;
-        string? resolved = null;
-        try
+        canonical = "";
+        error = "";
+        if (string.IsNullOrWhiteSpace(prefix) || !IOPath.IsPathRooted(prefix) || !Directory.Exists(prefix))
         {
-            FileSystemInfo info = Directory.Exists(pfx) ? new DirectoryInfo(pfx) : new FileInfo(pfx);
-            if (info.LinkTarget is not null)
-                resolved = info.ResolveLinkTarget(returnFinalTarget: true)?.FullName;
-            else
-                resolved = pfx;
+            error = "Existing prefix must be an existing absolute directory.";
+            return false;
         }
-        catch { }
-        if (resolved is null) return false;
-        resolved = Path.GetFullPath(resolved).TrimEnd('/');
-        return resolved == rootFull || resolved.StartsWith(rootFull + "/", StringComparison.Ordinal);
+        var rootFull = LinuxProcess.Canonical(prefix);
+        if (rootFull is null)
+        {
+            error = "Existing prefix directory could not be resolved.";
+            return false;
+        }
+
+        // Case 1: direct Wine/Proton prefix (drive_c + system.reg)
+        if (Directory.Exists(IOPath.Combine(rootFull, "drive_c"))
+            && File.Exists(IOPath.Combine(rootFull, "system.reg")))
+        {
+            var innerPfx = IOPath.Combine(rootFull, "pfx");
+            if (File.Exists(innerPfx) || Directory.Exists(innerPfx))
+            {
+                var info = Directory.Exists(innerPfx) ? (FileSystemInfo)new DirectoryInfo(innerPfx) : new FileInfo(innerPfx);
+                var target = info.LinkTarget is not null
+                    ? info.ResolveLinkTarget(returnFinalTarget: true)?.FullName
+                    : innerPfx;
+                var resolved = target is null ? null : LinuxProcess.Canonical(target);
+                if (!string.Equals(resolved, rootFull, StringComparison.Ordinal))
+                {
+                    error = "Prefix contains an inner pfx pointing elsewhere; select the actual pfx directory.";
+                    return false;
+                }
+            }
+            canonical = rootFull;
+            return true;
+        }
+
+        // Case 2: compatdata wrapper containing pfx/{drive_c, system.reg}
+        var nestedPfx = IOPath.Combine(rootFull, "pfx");
+        var nestedCanonical = LinuxProcess.Canonical(nestedPfx);
+        if (nestedCanonical is not null
+            && Directory.Exists(IOPath.Combine(nestedCanonical, "drive_c"))
+            && File.Exists(IOPath.Combine(nestedCanonical, "system.reg")))
+        {
+            canonical = nestedCanonical;
+            return true;
+        }
+
+        error = "Existing prefix must contain drive_c and system.reg (or a pfx subdirectory with them).";
+        return false;
     }
 }

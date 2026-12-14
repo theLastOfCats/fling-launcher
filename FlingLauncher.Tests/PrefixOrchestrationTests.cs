@@ -88,7 +88,7 @@ public class PrefixOrchestrationTests : IDisposable
         };
 
         var stages = new List<string>();
-        var outcome = await PrefixPreparer.PrepareLocalAsync(profile, runner, stages.Add);
+        var outcome = await PrefixPreparer.PrepareLocalAsync(profile, runner, stages.Add, TestContext.Current.CancellationToken);
 
         Assert.True(outcome.Ok, outcome.Message);
         var installStage = "Installing missing runtimes (vcrun2022, dotnet48)…";
@@ -133,7 +133,7 @@ public class PrefixOrchestrationTests : IDisposable
             return (0, "");
         };
 
-        var outcome = await PrefixPreparer.PrepareLocalAsync(profile, runner);
+        var outcome = await PrefixPreparer.PrepareLocalAsync(profile, runner, ct: TestContext.Current.CancellationToken);
 
         Assert.False(outcome.Ok);
         Assert.Contains("Installer failed", outcome.Message, StringComparison.Ordinal);
@@ -142,11 +142,11 @@ public class PrefixOrchestrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Prepare_local_never_modifies_an_existing_unowned_prefix()
+    public async Task Prepare_local_backs_up_existing_external_prefix_before_installing_missing_verbs()
     {
         var root = NewTempDir();
         var proton = ProtonDir(root);
-        var prefix = Path.Combine(root, "external prefix");
+        var prefix = Path.Combine(root, "external-prefix");
         Directory.CreateDirectory(prefix);
         File.WriteAllText(Path.Combine(prefix, "system.reg"), EmptyReg);
         Directory.CreateSymbolicLink(Path.Combine(prefix, "pfx"), ".");
@@ -155,13 +155,34 @@ public class PrefixOrchestrationTests : IDisposable
             Id = Guid.NewGuid(), Label = "External", PrefixRoot = prefix, ProtonDir = proton, Owned = false,
         };
         var runner = new FakeRunner();
+        runner.Handler = spec =>
+        {
+            if (spec.Executable == "cp")
+            {
+                var dest = spec.Arguments[^1];
+                Directory.CreateDirectory(dest);
+                File.WriteAllText(Path.Combine(dest, "system.reg"), EmptyReg);
+                return (0, "");
+            }
+            var joined = string.Join(' ', spec.Arguments);
+            if (joined == "winecfg /v") return (0, "win10\n");
+            if (joined.StartsWith("winetricks "))
+            {
+                File.WriteAllText(Path.Combine(prefix, "system.reg"), ReadyReg);
+                return (0, "installed");
+            }
+            if (joined == "winecfg -v win10") return (0, "");
+            return (0, "");
+        };
 
-        var outcome = await PrefixPreparer.PrepareLocalAsync(profile, runner);
+        var outcome = await PrefixPreparer.PrepareLocalAsync(profile, runner, ct: TestContext.Current.CancellationToken);
 
-        Assert.False(outcome.Ok);
-        Assert.Contains("read-only", outcome.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Empty(runner.Calls);
-        Assert.Equal(EmptyReg, File.ReadAllText(Path.Combine(prefix, "system.reg")));
+        Assert.True(outcome.Ok, outcome.Message);
+        Assert.NotNull(outcome.BackupPath);
+        Assert.True(Directory.Exists(Path.Combine(outcome.BackupPath!, "pfx")));
+        var backupIndex = runner.Calls.FindIndex(c => c.Executable == "cp");
+        var installIndex = runner.Calls.FindIndex(c => string.Join(' ', c.Arguments).StartsWith("winetricks "));
+        Assert.True(backupIndex >= 0 && backupIndex < installIndex);
     }
 
     [Fact]
@@ -205,7 +226,7 @@ public class PrefixOrchestrationTests : IDisposable
         };
 
         var stages = new List<string>();
-        var outcome = await PrefixPreparer.PrepareSteamAsync(game, game.SteamRoot, runner, stages.Add);
+        var outcome = await PrefixPreparer.PrepareSteamAsync(game, game.SteamRoot, runner, stages.Add, TestContext.Current.CancellationToken);
 
         Assert.True(outcome.Ok, outcome.Message);
         var backupStage = "Backing up prefix…";
@@ -260,7 +281,7 @@ public class PrefixOrchestrationTests : IDisposable
             return (0, "");
         };
 
-        var outcome = await PrefixPreparer.PrepareSteamAsync(game, game.SteamRoot, runner);
+        var outcome = await PrefixPreparer.PrepareSteamAsync(game, game.SteamRoot, runner, ct: TestContext.Current.CancellationToken);
 
         Assert.False(outcome.Ok);
         Assert.Contains("Start this game once with its selected Proton", outcome.Message, StringComparison.Ordinal);

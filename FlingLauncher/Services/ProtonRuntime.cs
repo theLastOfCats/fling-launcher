@@ -26,20 +26,21 @@ public static partial class ProtonRuntime
     /// registries as Unknown rather than implying anything is installed.</summary>
     public static RuntimeStatus ReadRuntimeStatus(string pfx)
     {
-        var systemReg = Path.Combine(pfx, "system.reg");
-        if (!Directory.Exists(pfx) || !File.Exists(systemReg))
+        var canonical = LinuxProcess.Canonical(pfx);
+        var systemReg = canonical is null ? null : Path.Combine(canonical, "system.reg");
+        if (canonical is null || systemReg is null || !File.Exists(systemReg))
             return new RuntimeStatus { Unknown = true, UnknownReason = $"No system.reg under '{pfx}'." };
         // A local prefix carries pfx -> . (resolving to itself); a Steam compatdata prefix IS the
         // pfx directory itself with no inner entry. Any inner pfx that does not resolve back to
         // this directory means the argument is not the canonical prefix.
-        var innerPfx = Path.Combine(pfx, "pfx");
+        var innerPfx = Path.Combine(canonical, "pfx");
         if (File.Exists(innerPfx) || Directory.Exists(innerPfx))
         {
             // Resolve symlinks (a local prefix's pfx -> .) before comparing canonical paths.
             var info = new FileInfo(innerPfx);
             var target = info.ResolveLinkTarget(returnFinalTarget: true);
             var resolved = LinuxProcess.Canonical(target?.FullName ?? innerPfx);
-            if (!string.Equals(resolved, Path.GetFullPath(pfx), StringComparison.Ordinal))
+            if (!string.Equals(resolved, canonical, StringComparison.Ordinal))
                 return new RuntimeStatus { Unknown = true, UnknownReason = $"'{pfx}' is not the canonical prefix (inner pfx points elsewhere)." };
         }
         try

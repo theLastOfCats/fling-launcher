@@ -160,6 +160,13 @@ public class PrefixPreparerTests
     }
 
     [Fact]
+    public void Protontricks_winecfg_rejects_unwhitelisted_version_token()
+    {
+        Assert.Throws<PrefixPreparer.PrepareException>(() =>
+            PrefixPreparer.ProtontricksWinecfg(289070, query: false, token: "win10; rm -rf /"));
+    }
+
+    [Fact]
     public void Proton_dir_from_config_info_missing_file_is_null()
     {
         var prefix = NewTempDir();

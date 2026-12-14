@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -47,6 +46,12 @@ public static unsafe class LinuxProcess
     [DllImport("libc", SetLastError = true)]
     static extern int stat(string pathname, Stat* buf);
 
+    [DllImport("libc")]
+    static extern uint getuid();
+
+    [DllImport("libc", SetLastError = true)]
+    static extern byte* realpath(string path, byte* resolvedPath);
+
     /// <summary>device:inode of a path, or null when absent. Identity for prefix matching.</summary>
     public static (long Dev, long Ino)? FileIdentity(string path)
     {
@@ -56,12 +61,33 @@ public static unsafe class LinuxProcess
         return ((long)st.StDev, (long)st.StIno);
     }
 
-    /// <summary>Canonical (fullpath, existing) directory string, or null.</summary>
+    static uint? FileUid(string path)
+    {
+        Stat st;
+        var ptr = &st;
+        return stat(path, ptr) == 0 ? st.StUid : null;
+    }
+
+    /// <summary>Canonical (realpath-resolved, trailing-slash-trimmed, existing) directory string, or null.</summary>
     public static string? Canonical(string path)
     {
+        if (string.IsNullOrWhiteSpace(path)) return null;
         try
         {
-            return Path.GetFullPath(path) is string p && Directory.Exists(p) ? p : null;
+            if (!Directory.Exists(path)) return null;
+            Span<byte> buf = stackalloc byte[4096];
+            fixed (byte* ptr = buf)
+            {
+                var res = realpath(path, ptr);
+                if (res != null)
+                {
+                    var len = 0;
+                    while (len < buf.Length && res[len] != 0) len++;
+                    var resolved = Encoding.UTF8.GetString(buf[..len]);
+                    return TrimTrailingSeparator(resolved);
+                }
+            }
+            return TrimTrailingSeparator(Path.GetFullPath(path));
         }
         catch
         {
@@ -69,21 +95,10 @@ public static unsafe class LinuxProcess
         }
     }
 
-    public static int CurrentUid()
-    {
-        try
-        {
-            // /proc/self/status separates the Uid fields with tabs, not spaces.
-            var line = File.ReadLines("/proc/self/status").FirstOrDefault(l => l.StartsWith("Uid:"));
-            if (line is not null)
-            {
-                var fields = line.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
-                if (fields.Length >= 2 && uint.TryParse(fields[1], out var uid)) return (int)uid;
-            }
-        }
-        catch { }
-        return 0;
-    }
+    static string TrimTrailingSeparator(string path) =>
+        path.Length > 1 ? path.TrimEnd(Path.DirectorySeparatorChar) : path;
+
+    public static int CurrentUid() => (int)getuid();
 
     public static List<(int Pid, string Name)> ListProcesses()
     {
@@ -140,12 +155,14 @@ public static unsafe class LinuxProcess
         if (FakeProcesses is { } fakes)
             return fakes.Where(f => f.Comm == "wineserver")
                 .Select(f => (f.Pid, $"/proc/{f.Pid}/exe")).ToList();
+        var uid = getuid();
         var servers = new List<(int, string)>();
         foreach (var (pid, name) in ListProcesses())
         {
             if (name != "wineserver") continue;
             try
             {
+                if (FileUid($"/proc/{pid}") != uid) continue;
                 var target = ReadLink($"/proc/{pid}/exe");
                 if (target is { Length: > 0 }) servers.Add((pid, target));
             }
@@ -202,7 +219,7 @@ public static unsafe class LinuxProcess
     /// <summary>Whether /proc/&lt;pid&gt;/maps maps a Windows EXE from inside `directory` (canonical path under it).</summary>
     public static bool MapsExecutableUnder(int pid, string directory)
     {
-        var canonical = CanonicalDirectory(directory);
+        var canonical = Canonical(directory) ?? CanonicalDirectory(directory);
         return MapsExe(pid, path =>
         {
             var full = Path.GetFullPath(path);

@@ -49,7 +49,7 @@ public class LibraryTests
         Assert.Empty(scan.Warnings);
         Assert.Equal([620u, 1145360u], scan.Games.Select(g => g.AppId));
         Assert.Equal(Path.Combine(extra, "steamapps", "common", "Hades"), scan.Games[1].InstallDir);
-        Assert.Equal(temp, scan.Games[1].SteamRoot);
+        Assert.Equal(root, scan.Games[1].SteamRoot);
         Assert.Equal(Path.Combine(extra, "steamapps", "compatdata", "1145360"), scan.Games[1].CompatData);
     }
 
@@ -392,7 +392,7 @@ public class LibraryTests
     }
 
     [Fact]
-    public void Faugus_duplicate_gameid_warns()
+    public void Faugus_duplicate_gameid_warns_and_drops_later_row()
     {
         var scan = ReadFaugus("""
             [
@@ -402,6 +402,23 @@ public class LibraryTests
             """);
 
         Assert.Contains(scan.Warnings, w => w.Contains("Duplicate Faugus gameid 'dup'", StringComparison.Ordinal));
+        var only = Assert.Single(scan.Rows);
+        Assert.Equal("One", only.Title);
+    }
+
+    [Fact]
+    public void Faugus_unsafe_gameid_is_not_importable()
+    {
+        var scan = ReadFaugus("""
+            [
+              {"gameid": "../escape", "title": "Traversal", "path": "/games/a.exe"},
+              {"gameid": "--flag", "title": "Flag", "path": "/games/b.exe"},
+              {"gameid": "valid_id-1", "title": "Valid", "path": "/games/c.exe"}
+            ]
+            """);
+
+        var importable = scan.Rows.Where(r => r.Importable).ToList();
+        Assert.Equal("valid_id-1", Assert.Single(importable).GameId);
     }
 
     [Fact]

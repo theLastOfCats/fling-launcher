@@ -7,7 +7,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>FlingLauncher</AssemblyName>
     <RootNamespace>FlingLauncher</RootNamespace>
-    <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+    <Version>0.1.0</Version>
+    <Product>FLiNG Launcher</Product>
+    <Description>Independent FLiNG standalone trainer workbench for Linux (Steam/Proton, UMU, Faugus, and local Wine prefixes).</Description>
+    <RepositoryType>git</RepositoryType>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <PublishAot>true</PublishAot>
+    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
@@ -16,7 +22,6 @@
     <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
     <PackageReference Include="HtmlAgilityPack" Version="1.12.4" />
-    <PackageReference Include="System.IO.Hashing" Version="10.0.0" />
   </ItemGroup>
 
   <ItemGroup>

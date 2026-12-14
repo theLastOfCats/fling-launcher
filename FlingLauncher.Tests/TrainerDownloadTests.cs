@@ -198,6 +198,29 @@ public class TrainerDownloadTests
     }
 
     [Fact]
+    public void Unix_mode_directory_entry_is_accepted_while_symlink_is_rejected()
+    {
+        var zip = WriteZip("unix-dir.zip", z =>
+        {
+            var dirEntry = z.CreateEntry("subdir/");
+            dirEntry.ExternalAttributes = unchecked((int)(0x41EDu << 16));
+            AddEntry(z, "subdir/trainer.exe", PeImage(), unchecked((int)(0x81A4u << 16)));
+        });
+
+        Assert.Equal("subdir/trainer.exe", TrainerDownload.ZipValidation.ValidateExecutableZip(zip));
+    }
+
+    [Fact]
+    public void Corrupt_zip_throws_download_exception()
+    {
+        var path = Path.Combine(NewTempDir(), "not-a-zip.zip");
+        File.WriteAllText(path, "<html>error page</html>");
+
+        Assert.Throws<TrainerDownload.DownloadException>(
+            () => TrainerDownload.ZipValidation.ExtractSingleExecutable(path, Path.Combine(NewTempDir(), "trainer.exe")));
+    }
+
+    [Fact]
     public void Symlink_entry_is_rejected()
     {
         // S_IFLNK (0120000) shifted into the high half of the ZIP external attributes.
@@ -302,6 +325,21 @@ public class TrainerDownloadTests
     {
         var image = PeImage();
         BitConverter.GetBytes(0x400).CopyTo(image, 0x3C);
+
+        var error = Assert.Throws<TrainerDownload.DownloadException>(() => ValidatePe(image));
+        Assert.Contains("out-of-range", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Truncated_coff_header_at_end_of_buffer_throws_download_exception()
+    {
+        var image = new byte[64];
+        image[0] = (byte)'M';
+        image[1] = (byte)'Z';
+        // Points 4 bytes from EOF: PE\0\0 fits, but machine/characteristics at +4/+22 do not.
+        BitConverter.GetBytes(60).CopyTo(image, 0x3C);
+        image[60] = (byte)'P';
+        image[61] = (byte)'E';
 
         var error = Assert.Throws<TrainerDownload.DownloadException>(() => ValidatePe(image));
         Assert.Contains("out-of-range", error.Message, StringComparison.Ordinal);
@@ -506,5 +544,34 @@ public class TrainerDownloadTests
         Assert.False(Directory.Exists(target));
         var parent = Path.GetDirectoryName(target)!;
         Assert.True(!Directory.Exists(parent) || Directory.GetDirectories(parent).Length == 0);
+    }
+
+    [Fact]
+    public async Task Fetch_text_bounded_follows_same_origin_redirect_and_enforces_cap()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var calls = 0;
+        using var client = new HttpClient(new StubHandler(req =>
+        {
+            calls++;
+            if (calls == 1)
+            {
+                var redir = new HttpResponseMessage(HttpStatusCode.MovedPermanently);
+                redir.Headers.Location = new Uri("https://flingtrainer.com/all-trainers/");
+                return redir;
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("hello-catalog") };
+        }));
+
+        var text = await TrainerDownload.FetchTextBoundedAsync(
+            client, new Uri("https://flingtrainer.com/all-trainers"), 1024, TrainerDownload.IsSameFlingOrigin, ct);
+        Assert.Equal("hello-catalog", text);
+        Assert.Equal(2, calls);
+
+        using var bigClient = new HttpClient(new StubHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(new string('x', 200)) }));
+        await Assert.ThrowsAsync<TrainerDownload.DownloadException>(() =>
+            TrainerDownload.FetchTextBoundedAsync(
+                bigClient, new Uri("https://flingtrainer.com/all-trainers/"), 64, TrainerDownload.IsSameFlingOrigin, ct));
     }
 }

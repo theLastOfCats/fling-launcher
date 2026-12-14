@@ -46,7 +46,7 @@ public class WorkbenchUiTests
             var rail = window.FindControl<ListBox>("GameRail");
             Assert.NotNull(rail);
             Assert.NotNull(rail.ItemsSource);
-            Assert.Equal(1, ((System.Collections.ICollection)rail.ItemsSource).Count);
+            Assert.Single((System.Collections.IEnumerable)rail.ItemsSource);
         }
         finally { window.Close(); }
     }
@@ -222,34 +222,44 @@ public class WorkbenchUiTests
     }
 
     [AvaloniaFact]
-    public void Search_glyph_opens_and_closes_the_search_panel()
+    public void Search_is_integrated_in_card_with_contextual_primary_emphasis()
     {
         var window = BuildWindow(OneLocalGame("Sigma Game", "/tmp/flingtests-prefix-search"));
         try
         {
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (DateTime.UtcNow < deadline && window.Model.Rows.Count == 0)
+            {
+                Dispatcher.UIThread.RunJobs();
+                Thread.Sleep(20);
+            }
+            Dispatcher.UIThread.RunJobs();
+
             var panel = window.FindControl<Border>("SearchPanel");
-            var toggle = window.FindControl<Button>("SearchToggleButton");
+            var searchBox = window.FindControl<TextBox>("SearchBox");
+            var searchBtn = window.FindControl<Button>("SearchButton");
             Assert.NotNull(panel);
-            Assert.NotNull(toggle);
-            Assert.False(panel!.IsVisible);
+            Assert.NotNull(searchBox);
+            Assert.NotNull(searchBtn);
+            Assert.True(panel!.IsVisible);
+            Assert.Contains("Sigma Game", searchBox!.PlaceholderText ?? "", StringComparison.Ordinal);
+            Assert.Contains("primary", searchBtn!.Classes);
 
-            toggle!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.RaiseEvent(new KeyEventArgs
+            {
+                Route = RoutingStrategies.Tunnel,
+                Key = Key.F,
+                KeyModifiers = KeyModifiers.Control,
+                RoutedEvent = InputElement.KeyDownEvent,
+            });
             Dispatcher.UIThread.RunJobs();
-
-            Assert.True(panel.IsVisible);
-            Assert.True(toggle.Classes.Contains("active"));
-
-            toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Dispatcher.UIThread.RunJobs();
-
-            Assert.False(panel.IsVisible);
-            Assert.False(toggle.Classes.Contains("active"));
+            Assert.True(searchBox.IsFocused);
         }
         finally { window.Close(); }
     }
 
     [AvaloniaFact]
-    public void Hide_button_persists_hidden_game_and_show_hidden_restores_it()
+    public void Rail_hide_button_persists_hidden_game_and_show_hidden_restores_it()
     {
         var window = BuildWindow(OneLocalGame("Hidden Game", "/tmp/flingtests-prefix-hide"));
         try
@@ -264,9 +274,13 @@ public class WorkbenchUiTests
             var localId = Assert.IsType<GameId.Local>(window.Model.Rows[0].Id).Id;
             var key = new GameId.Local(localId).DiskKey;
 
-            var hide = window.FindControl<Button>("ToggleHideButton");
-            Assert.NotNull(hide);
-            Assert.Equal("Hide game", hide!.Content);
+            var rail = window.FindControl<ListBox>("GameRail")!;
+            Button FindRowHideButton() => rail.GetVisualDescendants()
+                .OfType<Button>()
+                .First(b => b.Classes.Contains("row-icon"));
+
+            var hide = FindRowHideButton();
+            Assert.Equal("Hide game", ToolTip.GetTip(hide));
             hide.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
 
@@ -282,8 +296,8 @@ public class WorkbenchUiTests
 
             Assert.Single(window.Model.RailRows);
             Assert.NotNull(window.Model.Selected);
-            var unhide = window.FindControl<Button>("ToggleHideButton");
-            Assert.Equal("Unhide game", unhide!.Content);
+            var unhide = FindRowHideButton();
+            Assert.Equal("Unhide game", ToolTip.GetTip(unhide));
             unhide.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
 
@@ -304,5 +318,221 @@ public class WorkbenchUiTests
             Assert.Equal("", diag.Text);
         }
         finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void Malformed_library_surfaces_error_and_leaves_file_untouched()
+    {
+        const string badJson = "{ broken json";
+        TestAppBuilder.ResetHome(badJson);
+        var window = new MainWindow();
+        window.Show();
+        try
+        {
+            var footer = window.FindControl<TextBlock>("FooterStatus");
+            Assert.NotNull(footer);
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (DateTime.UtcNow < deadline && !(footer.Text ?? "").Contains("Malformed library file", StringComparison.Ordinal))
+            {
+                Dispatcher.UIThread.RunJobs();
+                Thread.Sleep(20);
+            }
+            Assert.Contains("Malformed library file", footer.Text ?? "", StringComparison.Ordinal);
+            Assert.Equal(badJson, File.ReadAllText(Library.ConfigFile));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void Running_game_shows_running_badge_and_disables_start_and_prepare()
+    {
+        TestAppBuilder.ResetHome();
+        var root = Path.Combine(Path.GetTempPath(), "flingtests", "ui-running-" + Guid.NewGuid().ToString("N"));
+        var prefix = Path.Combine(root, "pfx");
+        var proton = Path.Combine(root, "proton");
+        var gameExe = Path.Combine(root, "game", "play.exe");
+        Directory.CreateDirectory(prefix);
+        Directory.CreateDirectory(Path.Combine(proton, "files", "bin"));
+        Directory.CreateDirectory(Path.GetDirectoryName(gameExe)!);
+        File.WriteAllText(Path.Combine(proton, "files", "bin", "wineserver"), "x");
+        File.WriteAllText(gameExe, "x");
+
+        var profileId = Guid.NewGuid();
+        Library.Save(new LibraryStore
+        {
+            Profiles = [new PrefixProfile { Id = profileId, Label = "P", PrefixRoot = prefix, ProtonDir = proton }],
+            LocalGames = [new LocalGame { Id = Guid.NewGuid(), Name = "Running Game", GameExe = gameExe, ProfileId = profileId }],
+        });
+
+        Linux.LinuxProcess.FakeProtonRoot = proton;
+        Linux.LinuxProcess.FakeProcesses =
+        [
+            new Linux.FakeProcEntry(501, "wineserver", prefix, "", "", []),
+            new Linux.FakeProcEntry(502, "play.exe", prefix, "", "", [gameExe]),
+        ];
+
+        var window = new MainWindow();
+        window.Show();
+        try
+        {
+            var startBtn = window.FindControl<Button>("StartButton")!;
+            var prepareBtn = window.FindControl<Button>("PreparePrefixButton")!;
+            var badge = window.FindControl<Border>("RunningBadge")!;
+
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (DateTime.UtcNow < deadline && !badge.IsVisible)
+            {
+                Dispatcher.UIThread.RunJobs();
+                Thread.Sleep(20);
+            }
+
+            Assert.True(badge.IsVisible);
+            Assert.Equal("Game running", startBtn.Content);
+            Assert.False(startBtn.IsEnabled);
+            Assert.False(prepareBtn.IsEnabled);
+        }
+        finally
+        {
+            Linux.LinuxProcess.FakeProcesses = null;
+            Linux.LinuxProcess.FakeProtonRoot = "";
+            window.Close();
+            try { Directory.Delete(root, true); } catch { }
+        }
+    }
+
+    [AvaloniaFact]
+    public void Flow_step_buttons_switch_active_panel_cleanly()
+    {
+        var window = BuildWindow(OneLocalGame("Flow Game", "/tmp/flingtests-prefix-flow"));
+        try
+        {
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (DateTime.UtcNow < deadline && window.Model.Rows.Count == 0)
+            {
+                Dispatcher.UIThread.RunJobs();
+                Thread.Sleep(20);
+            }
+            Dispatcher.UIThread.RunJobs();
+
+            var trainerPanel = window.FindControl<Border>("StepTrainerPanel")!;
+            var prefixPanel = window.FindControl<Border>("PrefixDetails")!;
+            var gamePanel = window.FindControl<Border>("StepGamePanel")!;
+            var launchPanel = window.FindControl<Border>("StepLaunchPanel")!;
+
+            // No trainer yet -> starts on Step 1 (Trainer).
+            Assert.True(trainerPanel.IsVisible);
+            Assert.False(prefixPanel.IsVisible);
+
+            window.FindControl<Button>("StepPrefixButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(prefixPanel.IsVisible);
+            Assert.False(trainerPanel.IsVisible);
+
+            window.FindControl<Button>("StepGameButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(gamePanel.IsVisible);
+            Assert.False(prefixPanel.IsVisible);
+
+            window.FindControl<Button>("StepLaunchButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(launchPanel.IsVisible);
+            Assert.False(gamePanel.IsVisible);
+
+            window.FindControl<Button>("StepTrainerButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(trainerPanel.IsVisible);
+            Assert.False(launchPanel.IsVisible);
+        }
+        finally { window.Close(); }
+    }
+
+    [Fact]
+    public void Add_game_prefix_validation_accepts_wine_umu_and_compatdata_layouts()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "flingtests", "addgame-pfx-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            // 1. Standard Wine/Lutris prefix (no inner pfx symlink)
+            var winePfx = Path.Combine(root, "wine-pfx");
+            Directory.CreateDirectory(Path.Combine(winePfx, "drive_c"));
+            File.WriteAllText(Path.Combine(winePfx, "system.reg"), "WINE REGISTRY Version 2\n");
+            Assert.True(AddGameDialog.TryNormalizeExistingPrefix(winePfx + "/", out var wineNorm, out _));
+            Assert.Equal(winePfx, wineNorm);
+
+            // 2. UMU prefix (inner pfx -> .)
+            var umuPfx = Path.Combine(root, "umu-pfx");
+            Directory.CreateDirectory(Path.Combine(umuPfx, "drive_c"));
+            File.WriteAllText(Path.Combine(umuPfx, "system.reg"), "WINE REGISTRY Version 2\n");
+            Directory.CreateSymbolicLink(Path.Combine(umuPfx, "pfx"), ".");
+            Assert.True(AddGameDialog.TryNormalizeExistingPrefix(umuPfx, out var umuNorm, out _));
+            Assert.Equal(umuPfx, umuNorm);
+
+            // 3. Compatdata wrapper -> normalized to inner pfx
+            var compat = Path.Combine(root, "compatdata");
+            var innerPfx = Path.Combine(compat, "pfx");
+            Directory.CreateDirectory(Path.Combine(innerPfx, "drive_c"));
+            File.WriteAllText(Path.Combine(innerPfx, "system.reg"), "WINE REGISTRY Version 2\n");
+            Assert.True(AddGameDialog.TryNormalizeExistingPrefix(compat, out var compatNorm, out _));
+            Assert.Equal(innerPfx, compatNorm);
+
+            // 4. Empty folder rejected
+            var empty = Path.Combine(root, "empty");
+            Directory.CreateDirectory(empty);
+            Assert.False(AddGameDialog.TryNormalizeExistingPrefix(empty, out _, out var err));
+            Assert.Contains("drive_c", err, StringComparison.Ordinal);
+
+            // 5. Non-exe file rejected
+            var txt = Path.Combine(root, "readme.txt");
+            File.WriteAllText(txt, "hi");
+            Assert.False(AddGameDialog.TryAbsoluteExe(txt, out _, out var exeErr));
+            Assert.Contains(".exe", exeErr, StringComparison.Ordinal);
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
+
+    [AvaloniaFact]
+    public void Add_game_dialog_toggles_profile_sections_and_picks_installed_proton()
+    {
+        TestAppBuilder.ResetHome();
+        var existingProfile = new PrefixProfile
+        {
+            Id = Guid.NewGuid(),
+            Label = "Shared",
+            PrefixRoot = "/tmp/shared-pfx",
+            ProtonDir = "/opt/GE-Proton10-25",
+        };
+        var store = new LibraryStore { Profiles = [existingProfile] };
+        var protons = new[] { ("GE-Proton10-25", "/opt/GE-Proton10-25") };
+        var dialog = new AddGameDialog(store, protons);
+        dialog.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            T Find<T>(string name) where T : Control =>
+                dialog.GetVisualDescendants().OfType<T>().First(c => c.Name == name);
+
+            var profilePicker = Find<ComboBox>("ProfilePicker");
+            var newPanel = Find<StackPanel>("NewProfilePanel");
+            var existingRow = Find<StackPanel>("ExistingPrefixRow");
+            var existingRadio = Find<RadioButton>("ExistingPrefixRadio");
+            var protonPicker = Find<ComboBox>("ProtonPicker");
+            var protonBox = Find<TextBox>("ProtonDirBox");
+
+            Assert.True(newPanel.IsVisible);
+            Assert.False(existingRow.IsVisible);
+
+            existingRadio.IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(existingRow.IsVisible);
+
+            protonPicker.SelectedIndex = 1;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("/opt/GE-Proton10-25", protonBox.Text);
+
+            profilePicker.SelectedIndex = 1;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(newPanel.IsVisible);
+        }
+        finally { dialog.Close(); }
     }
 }

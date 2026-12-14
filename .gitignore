@@ -1,0 +1,15 @@
+# .NET build outputs
+bin/
+obj/
+*.user
+*.suo
+*.cache
+.vs/
+.idea/
+TestResults/
+*.trx
+*.coverage
+*.coveragexml
+dist/
+artifacts/
+

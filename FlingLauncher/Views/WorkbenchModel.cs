@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using Avalonia.Threading;
 using FlingLauncher.Services;
 
 namespace FlingLauncher.Views;
@@ -8,6 +7,8 @@ namespace FlingLauncher.Views;
 public sealed record GameRow(GameId Id, string Name, string Kind, string StatusText, bool Hidden = false)
 {
     public string Key => Id.DiskKey;
+    public bool NotHidden => !Hidden;
+    public string HideTooltip => Hidden ? "Unhide game" : "Hide game";
 }
 
 /// <summary>Workbench state shared between views and tests: library rows, selection, search and
@@ -17,6 +18,7 @@ public sealed class WorkbenchModel
 {
     public ObservableCollection<GameRow> Rows { get; } = [];
     public ObservableCollection<GameRow> RailRows { get; } = [];
+    public ObservableCollection<CatalogEntry> CatalogMatches { get; } = [];
     public ObservableCollection<Release> Releases { get; } = [];
     public ObservableCollection<TrainerDownload.DownloadedTrainer> Downloaded { get; } = [];
 
@@ -24,12 +26,10 @@ public sealed class WorkbenchModel
     public bool ShowHidden { get; private set; }
     public string SearchText { get; set; } = "";
     public string StatusLine { get; set; } = "Select a game.";
-    /// <summary>Attention-class status (errors, stale catalogue): rendered in #FFCD8A, not as color alone.</summary>
+    /// <summary>Attention-class status (errors, warnings): rendered with semantic attention styling, never color alone.</summary>
     public bool StatusAttention { get; set; }
 
     public IReadOnlyList<PrefixProfile> Profiles { get; private set; } = [];
-    public IReadOnlyList<CatalogEntry>? CatalogEntries { get; private set; }
-    public bool CatalogStale { get; private set; }
 
     int _requestGeneration;
 
@@ -94,6 +94,8 @@ public sealed class WorkbenchModel
         {
             // Stale results from another game must not survive a selection change scoped by GameId.
             _requestGeneration++;
+            SearchText = "";
+            CatalogMatches.Clear();
             Releases.Clear();
             Downloaded.Clear();
             StatusLine = $"Selected {row.Name}.";
@@ -107,6 +109,14 @@ public sealed class WorkbenchModel
         if (Selected?.Key != forRow.Key) return;
         Downloaded.Clear();
         foreach (var download in downloads) Downloaded.Add(download);
+    }
+
+    /// <summary>Applies matched FLiNG catalogue pages for the current search generation.</summary>
+    public void ApplyCatalogMatches(GameRow forRow, int generation, IReadOnlyList<CatalogEntry> matches)
+    {
+        if (Selected?.Key != forRow.Key || generation != _requestGeneration) return;
+        CatalogMatches.Clear();
+        foreach (var match in matches) CatalogMatches.Add(match);
     }
 
     /// <summary>Applies search matches; a stale response (older generation) is dropped.</summary>
@@ -123,7 +133,7 @@ public sealed class WorkbenchModel
         {
             foreach (var release in found ?? []) Releases.Add(release);
             StatusLine = found is { Count: > 0 } ? $"{found.Count} releases for {forRow.Name}." : "No standalone ZIP found.";
-            StatusAttention = found is { Count: > 0 } ? false : false;
+            StatusAttention = false;
         }
     }
 

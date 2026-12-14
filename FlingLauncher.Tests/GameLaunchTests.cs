@@ -100,6 +100,16 @@ public class GameLaunchTests
         Assert.Equal(["--game", "civ6"], spec.Arguments);
     }
 
+    [Theory]
+    [InlineData("../escape")]
+    [InlineData("--flag")]
+    [InlineData("has space")]
+    [InlineData("")]
+    public void Faugus_open_command_rejects_invalid_game_id(string badId)
+    {
+        Assert.Throws<ArgumentException>(() => GameLaunch.FaugusOpenCommand(badId));
+    }
+
     [Fact]
     public void Steam_open_command_uses_steam_url()
     {

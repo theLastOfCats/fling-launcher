@@ -1,20 +1,24 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using FlingLauncher.Linux;
 using FlingLauncher.Services;
+using IOPath = System.IO.Path;
 
 namespace FlingLauncher.Views;
 
 public partial class MainWindow : Window
 {
+    enum FlowStep { Trainer, Prefix, Game, Launch }
+
     readonly HttpClient _http = TrainerDownload.CreateClient();
     readonly ProcessHost _processHost = new();
+    readonly DispatcherTimer _runningTimer;
     IReadOnlyList<CatalogEntry>? _catalog;
     bool _catalogLoading;
     Release? _selectedRelease;
@@ -23,10 +27,20 @@ public partial class MainWindow : Window
     SteamScan? _steamScan;
     LibraryStore _store = new();
     FaugusScan? _faugusScan;
+    bool _libraryLoadFailed;
     bool _syncingRail;
     bool _syncingDownloaded;
-    bool _busy;
     bool _syncingReleases;
+    bool _syncingMatches;
+    bool _busy;
+    bool _waitingForGame;
+    bool _selectedRunning;
+    bool _probingRunning;
+    bool _prefixReady;
+    bool _prefixNeedsFirstLaunch;
+    bool _prefixCanPrepare;
+    string _prefixSummary = "Check runtimes";
+    FlowStep _activeStep = FlowStep.Trainer;
     string _theme = "dark";
     CancellationTokenSource? _waitCts;
 
@@ -43,43 +57,91 @@ public partial class MainWindow : Window
         Loaded += async (_, _) => await RefreshLibraryAsync();
         KeyDown += OnKeyDown;
         GameRail.SelectionChanged += (_, _) => OnRailSelectionChanged();
+        Model.Releases.CollectionChanged += (_, _) => UpdateSectionHints();
+        Model.Downloaded.CollectionChanged += (_, _) => UpdateSectionHints();
         _processHost.Exited += (child, code) =>
         {
+            if (child.Role != "Trainer") return;
             var tail = _processHost.Tail(child, 5);
             Dispatcher.UIThread.Post(() => SetStatus(
                 $"Trainer exited with code {code}." + (code == 0 || tail.Length == 0 ? "" : $" Log tail: {tail}"),
                 attention: code != 0));
         };
+        _runningTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        _runningTimer.Tick += (_, _) =>
+        {
+            if (!_busy && !_probingRunning && Model.Selected is { } row)
+                _ = ProbeRunningStateAsync(row, allowAutoAdvance: true);
+        };
+        _runningTimer.Start();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        base.OnClosed(e);
+        _runningTimer.Stop();
+        CancelGameWait();
+        _http.Dispose();
     }
 
     async Task RefreshLibraryAsync()
     {
+        if (_busy) return;
         SetFooter("Reading library…");
-        var store = Task.Run(() => Library.Load());
-        var faugus = Task.Run(() => FaugusImport.ReadRows());
+        var faugusTask = Task.Run(() => FaugusImport.ReadRows());
         var steamRoot = SteamDiscovery.DefaultSteamRoot();
-        var steam = Task.Run(() => SteamDiscovery.Discover(steamRoot));
-        await Task.WhenAll(store, faugus, steam);
+        var steamTask = Task.Run(() => SteamDiscovery.Discover(steamRoot));
+        var storeTask = Task.Run(() => Library.Load());
+
+        string? libraryError = null;
         try
         {
-            _store = await store;
-            _faugusScan = await faugus;
-            var scan = await steam;
-            _steamScan = scan;
-            Model.ApplyLibrary(_store, _faugusScan, scan);
-            _steamGames = scan.Games;
+            _store = await storeTask;
+            _libraryLoadFailed = false;
         }
         catch (Library.LibraryReadException e)
         {
-            SetFooter(e.Message, attention: true);
+            _libraryLoadFailed = true;
+            _store = new LibraryStore();
+            libraryError = e.Message;
         }
+
+        _faugusScan = await faugusTask;
+        var scan = await steamTask;
+        _steamScan = scan;
+        _steamGames = scan.Games;
+        Model.ApplyLibrary(_store, _faugusScan, scan);
+
         _syncingRail = true;
         ShowHiddenToggle.IsChecked = Model.ShowHidden;
         GameRail.SelectedItem = Model.Selected;
         _syncingRail = false;
         UpdateRailHeader();
-        UpdateDetailPane();
-        SetFooter($"{Model.RailRows.Count} games loaded.");
+        UpdateDiscoveryWarnings();
+        UpdateDetailPane(selectRecommendedStep: true);
+
+        if (libraryError is not null)
+            SetFooter(libraryError, attention: true);
+        else
+            SetFooter($"{Model.RailRows.Count} games loaded.");
+    }
+
+    void UpdateDiscoveryWarnings()
+    {
+        var warnings = new List<string>();
+        if (_steamScan?.Warnings is { Count: > 0 } sw) warnings.AddRange(sw);
+        if (_faugusScan?.Warnings is { Count: > 0 } fw) warnings.AddRange(fw);
+        if (warnings.Count == 0)
+        {
+            DiscoveryWarningsBanner.IsVisible = false;
+            DiscoveryWarningsText.Text = "";
+        }
+        else
+        {
+            DiscoveryWarningsText.Text = string.Join("\n", warnings.Take(6))
+                + (warnings.Count > 6 ? $"\n… and {warnings.Count - 6} more." : "");
+            DiscoveryWarningsBanner.IsVisible = true;
+        }
     }
 
     void OnRailSelectionChanged()
@@ -89,17 +151,177 @@ public partial class MainWindow : Window
         {
             if (Model.Selected?.Key != row.Key)
             {
-                _waitCts?.Cancel();
+                CancelGameWait();
                 Model.Select(row);
+                SearchBox.Text = Model.SearchText;
+                CatalogMatchRow.IsVisible = false;
             }
-            UpdateDetailPane();
+            UpdateDetailPane(selectRecommendedStep: true);
         }
     }
+
+    // ---- Flow navigation ----
+
+    bool HasVerifiedTrainer() =>
+        Model.Selected is { } sel
+        && _downloadedTrainerDir is not null
+        && TrainerDownload.TryReadRunnable(sel.Key, _downloadedTrainerDir, out _, out _, out _);
+
+    FlowStep RecommendedStep()
+    {
+        if (Model.Selected is null) return FlowStep.Trainer;
+        if (!HasVerifiedTrainer()) return FlowStep.Trainer;
+        if (_prefixNeedsFirstLaunch) return FlowStep.Game;
+        if (!_prefixReady && _prefixCanPrepare) return FlowStep.Prefix;
+        if (!_selectedRunning) return FlowStep.Game;
+        return FlowStep.Launch;
+    }
+
+    void SetActiveStep(FlowStep step)
+    {
+        _activeStep = step;
+        StepTrainerPanel.IsVisible = step == FlowStep.Trainer;
+        PrefixDetails.IsVisible = step == FlowStep.Prefix;
+        StepGamePanel.IsVisible = step == FlowStep.Game;
+        StepLaunchPanel.IsVisible = step == FlowStep.Launch;
+
+        StepTrainerButton.Classes.Set("active", step == FlowStep.Trainer);
+        StepPrefixButton.Classes.Set("active", step == FlowStep.Prefix);
+        StepGameButton.Classes.Set("active", step == FlowStep.Game);
+        StepLaunchButton.Classes.Set("active", step == FlowStep.Launch);
+
+        if (step == FlowStep.Prefix && Model.Selected is { } sel)
+            PopulatePrefixDetails(sel);
+        UpdateFlowUi();
+    }
+
+    static void SetStepDot(Border dot, TextBlock num, Avalonia.Controls.Shapes.Path check, bool ok, bool attention, bool current)
+    {
+        dot.Classes.Set("ok", ok);
+        dot.Classes.Set("attention", !ok && attention);
+        dot.Classes.Set("current", !ok && !attention && current);
+        check.IsVisible = ok;
+        num.IsVisible = !ok;
+    }
+
+    void UpdateFlowUi()
+    {
+        var sel = Model.Selected;
+        var hasTrainer = HasVerifiedTrainer();
+        var allReady = sel is not null && hasTrainer && _prefixReady && _selectedRunning;
+
+        // Step 1: Trainer
+        SetStepDot(StepTrainerDot, StepTrainerNum, StepTrainerCheck,
+            ok: hasTrainer,
+            attention: false,
+            current: _activeStep == FlowStep.Trainer);
+        StepTrainerSub.Text = sel is null
+            ? "Select a game"
+            : hasTrainer
+                ? (_selectedRelease?.Label ?? "Ready")
+                : _selectedRelease is not null
+                    ? "Ready to download"
+                    : "Find & download";
+
+        // Step 2: Prefix
+        SetStepDot(StepPrefixDot, StepPrefixNum, StepPrefixCheck,
+            ok: _prefixReady,
+            attention: sel is not null && !_prefixReady,
+            current: _activeStep == FlowStep.Prefix);
+        StepPrefixSub.Text = sel is null ? "Check runtimes" : _prefixSummary;
+
+        // Step 3: Game
+        SetStepDot(StepGameDot, StepGameNum, StepGameCheck,
+            ok: _selectedRunning,
+            attention: false,
+            current: _activeStep == FlowStep.Game || _waitingForGame);
+        StepGameSub.Text = sel is null
+            ? "Not running"
+            : _selectedRunning
+                ? "Running"
+                : _waitingForGame
+                    ? "Waiting…"
+                    : "Not running";
+
+        // Step 4: Run trainer
+        SetStepDot(StepLaunchDot, StepLaunchNum, StepLaunchCheck,
+            ok: allReady,
+            attention: false,
+            current: _activeStep == FlowStep.Launch);
+        StepLaunchSub.Text = sel is null
+            ? "Attach to game"
+            : allReady
+                ? "Ready to run"
+                : !hasTrainer
+                    ? "Download trainer"
+                    : _prefixNeedsFirstLaunch
+                        ? "Launch game once"
+                        : !_prefixReady
+                            ? "Prepare prefix"
+                            : "Start game first";
+
+        // Step 1 inline download bar
+        DownloadBar.IsVisible = sel is not null && _selectedRelease is not null && !hasTrainer;
+        DownloadBarLabel.Text = _selectedRelease?.Label ?? "";
+        DownloadStepButton.IsEnabled = !_busy && _selectedRelease is not null;
+
+        // Step 2 controls
+        PrefixNextStepButton.IsVisible = sel is not null && _prefixReady;
+
+        // Step 3 controls
+        RunningBadge.IsVisible = _selectedRunning;
+        GameNextStepButton.IsVisible = sel is not null && _selectedRunning && hasTrainer && _prefixReady;
+        GameStepDescription.Text = sel is null
+            ? "Select a game on the left to launch it."
+            : _selectedRunning
+                ? $"{sel.Name} is running in its prefix and ready for a trainer."
+                : _waitingForGame
+                    ? $"Waiting for {sel.Name} to appear in its prefix…"
+                    : _prefixNeedsFirstLaunch
+                        ? $"Launch {sel.Name} once in Steam with Proton so its prefix is created, then close Steam and open Step 2 (Prefix)."
+                        : $"Start {sel.Name} so its Wine session is active before attaching a trainer.";
+
+        // Step 4 readiness checklist
+        LaunchCheckTrainer.Text = hasTrainer
+            ? $"Trainer ready: {_selectedRelease?.Label}"
+            : _selectedRelease is not null
+                ? $"Selected release not downloaded yet: {_selectedRelease.Label}"
+                : "No trainer downloaded for this game yet.";
+        LaunchCheckTrainer.Classes.Set("ok", hasTrainer);
+        LaunchCheckTrainer.Classes.Set("muted", !hasTrainer);
+        LaunchFixTrainer.IsVisible = sel is not null && !hasTrainer;
+
+        LaunchCheckPrefix.Text = _prefixReady
+            ? "Prefix ready: .NET 4.8 and VC++ 2022 present."
+            : $"Prefix not ready: {_prefixSummary}.";
+        LaunchCheckPrefix.Classes.Set("ok", _prefixReady);
+        LaunchCheckPrefix.Classes.Set("attention", sel is not null && !_prefixReady);
+        LaunchCheckPrefix.Classes.Set("muted", sel is null);
+        LaunchFixPrefix.IsVisible = sel is not null && !_prefixReady;
+
+        LaunchCheckGame.Text = _selectedRunning
+            ? $"{sel?.Name ?? "Game"} is running in its prefix."
+            : _waitingForGame
+                ? $"Waiting for {sel?.Name ?? "game"} to appear in its prefix…"
+                : "Game is not running in its prefix yet.";
+        LaunchCheckGame.Classes.Set("ok", _selectedRunning);
+        LaunchCheckGame.Classes.Set("muted", !_selectedRunning);
+        LaunchFixGame.IsVisible = sel is not null && !_selectedRunning;
+
+        // Contextual single primary button per panel
+        SearchButton.Classes.Set("primary", sel is not null && !hasTrainer && _selectedRelease is null);
+        PreparePrefixButton.Classes.Set("primary", sel is not null && !_prefixReady && _prefixCanPrepare && !_selectedRunning);
+        StartButton.Classes.Set("primary", sel is not null && !_selectedRunning && ((hasTrainer && _prefixReady) || _prefixNeedsFirstLaunch));
+        PrimaryActionButton.Classes.Set("primary", allReady || (sel is not null && _selectedRelease is not null && !hasTrainer));
+    }
+
+    // ---- Search & Download ----
 
     /// <summary>Search FLiNG: the query is seeded from the game title when the box is empty.
     /// Catalog index loads once per session; refresh only via the explicit refresh button.</summary>
     async Task SearchFlingAsync(bool refreshCatalog)
     {
+        if (_busy) return;
         if (Model.Selected is not { } game)
         {
             SetStatus("Select a game first.", attention: true);
@@ -112,49 +334,65 @@ public partial class MainWindow : Window
             {
                 if (_catalogLoading) return; // coalesce concurrent requests
                 _catalogLoading = true;
+                WorkProgress.IsVisible = true;
                 try
                 {
                     SetStatus(refreshCatalog ? "Refreshing FLiNG catalogue…" : "Loading FLiNG catalogue…");
                     _catalog = await Task.Run(async () =>
                     {
-                        using var request = new HttpRequestMessage(HttpMethod.Get, FlingCatalog.AllTrainersUrl);
-                        request.Headers.UserAgent.ParseAdd(TrainerDownload.UserAgent);
-                        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
-                        response.EnsureSuccessStatusCode();
-                        var bytes = await response.Content.ReadAsByteArrayAsync();
-                        if (bytes.LongLength > FlingCatalog.MaxHtmlBytes)
-                            throw new FlingCatalog.CatalogFormatException(
-                                $"A–Z page larger than {FlingCatalog.MaxHtmlBytes:N0} bytes.");
-                        var html = System.Text.Encoding.UTF8.GetString(bytes);
+                        var html = await TrainerDownload.FetchTextBoundedAsync(
+                            _http,
+                            new Uri(FlingCatalog.AllTrainersUrl),
+                            FlingCatalog.MaxHtmlBytes,
+                            TrainerDownload.IsSameFlingOrigin).ConfigureAwait(false);
                         return FlingCatalog.ParseIndex(html);
                     });
                 }
-                finally { _catalogLoading = false; }
+                finally
+                {
+                    _catalogLoading = false;
+                    if (!_busy && !_waitingForGame) WorkProgress.IsVisible = false;
+                }
             }
             var entries = _catalog!;
             var matches = FlingCatalog.Search(entries, query);
             if (matches.Count == 0)
             {
+                Model.CatalogMatches.Clear();
+                CatalogMatchRow.IsVisible = false;
                 SetStatus($"No FLiNG trainer matches “{query}”. Refine the search or open the FLiNG page.");
                 return;
             }
-            var chosen = matches[0];
             var generation = Model.NextGeneration();
+            Model.ApplyCatalogMatches(game, generation, matches);
+            _syncingMatches = true;
+            CatalogMatchPicker.SelectedItem = matches[0];
+            CatalogMatchRow.IsVisible = matches.Count > 1;
+            _syncingMatches = false;
+            await LoadReleasesForEntryAsync(game, matches[0], generation);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException
+            or FlingCatalog.CatalogFormatException or TrainerDownload.DownloadException or InvalidOperationException)
+        {
+            SetStatus($"{e.Message} Open the FLiNG page to download manually.", attention: true);
+        }
+    }
+
+    async Task LoadReleasesForEntryAsync(GameRow game, CatalogEntry chosen, int generation)
+    {
+        WorkProgress.IsVisible = true;
+        try
+        {
             SetStatus($"Fetching releases for {chosen.Title}…");
-            // File list: newline-separated absolute URLs despite the JSON content type.
             var pageUrl = chosen.PageUrl;
             var body = await Task.Run(async () =>
             {
                 var url = new Uri($"https://flingtrainer.com/wp-json/get_trainer_file_list/{chosen.Slug}");
-                using var request = new HttpRequestMessage(HttpMethod.Get, url);
-                request.Headers.UserAgent.ParseAdd(TrainerDownload.UserAgent);
-                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
-                response.EnsureSuccessStatusCode();
-                var bytes = await response.Content.ReadAsByteArrayAsync();
-                if (bytes.LongLength > TrainerDownload.MaxFileListBytes)
-                    throw new TrainerDownload.DownloadException(
-                        $"File list larger than {TrainerDownload.MaxFileListBytes:N0} bytes.");
-                return System.Text.Encoding.UTF8.GetString(bytes);
+                return await TrainerDownload.FetchTextBoundedAsync(
+                    _http,
+                    url,
+                    TrainerDownload.MaxFileListBytes,
+                    TrainerDownload.IsSameFlingOrigin).ConfigureAwait(false);
             });
             var releases = TrainerDownload.BuildReleases(TrainerDownload.ParseFileList(body), pageUrl);
             Dispatcher.UIThread.Post(() =>
@@ -166,7 +404,8 @@ public partial class MainWindow : Window
                 if (_selectedRelease is not null)
                 {
                     var dir = TrainerDownload.TrainerDir(game.Key, _selectedRelease.DownloadUrl);
-                    if (TrainerDownload.IsCachedComplete(dir)) _downloadedTrainerDir = dir;
+                    if (TrainerDownload.TryReadRunnable(game.Key, dir, out _, out _, out _))
+                        _downloadedTrainerDir = dir;
                 }
                 _syncingReleases = true;
                 ReleaseList.SelectedItem = _selectedRelease;
@@ -178,35 +417,42 @@ public partial class MainWindow : Window
                     : $"{releases.Count} releases for {chosen.Title}; latest: {_selectedRelease?.Label}.");
             });
         }
-        catch (Exception e) when (e is HttpRequestException or FlingCatalog.CatalogFormatException
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException
             or TrainerDownload.DownloadException or InvalidOperationException)
         {
             SetStatus($"{e.Message} Open the FLiNG page to download manually.", attention: true);
+        }
+        finally
+        {
+            if (!_busy && !_catalogLoading && !_waitingForGame) WorkProgress.IsVisible = false;
         }
     }
 
     async Task DownloadSelectedAsync()
     {
+        if (_busy) return;
         if (Model.Selected is not { } game || _selectedRelease is not { } release)
         {
             SetStatus("Search and select a release first.", attention: true);
             return;
         }
         var dir = TrainerDownload.TrainerDir(game.Key, release.DownloadUrl);
-        if (TrainerDownload.IsCachedComplete(dir))
+        if (TrainerDownload.TryReadRunnable(game.Key, dir, out _, out _, out _))
         {
             _downloadedTrainerDir = dir;
             SetStatus($"Already downloaded: {release.Label}.");
             UpdatePrimaryAction();
+            SetActiveStep(RecommendedStep());
             return;
         }
         _busy = true;
+        WorkProgress.IsVisible = true;
         UpdateActionButtons();
         SetStatus($"Downloading {release.Label}…");
         try
         {
             _downloadedTrainerDir = await Task.Run(() => TrainerDownload.DownloadAsync(_http, release, game.Key));
-            SetStatus($"Downloaded {release.Label}. Run trainer when the game is running.");
+            SetStatus($"Downloaded {release.Label}.");
             if (Model.Selected?.Key == game.Key)
             {
                 _syncingDownloaded = true;
@@ -215,22 +461,27 @@ public partial class MainWindow : Window
                 DownloadedList.SelectedItem = match;
                 _syncingDownloaded = false;
                 UpdateSectionHints();
+                UpdatePrimaryAction();
+                SetActiveStep(RecommendedStep());
             }
-            UpdatePrimaryAction();
         }
-        catch (TrainerDownload.DownloadException e)
+        catch (Exception e) when (e is TrainerDownload.DownloadException or IOException or InvalidDataException)
         {
-            SetStatus($"{e.Message}{(e.PageUrl is null ? "" : " Open the FLiNG page to download manually.")}",
-                attention: true);
+            var hint = e is TrainerDownload.DownloadException de && de.PageUrl is not null
+                ? " Open the FLiNG page to download manually."
+                : "";
+            SetStatus($"{e.Message}{hint}", attention: true);
         }
         finally
         {
             _busy = false;
+            if (!_waitingForGame && !_catalogLoading) WorkProgress.IsVisible = false;
             UpdateActionButtons();
+            UpdateFlowUi();
         }
     }
 
-    // ---- Primary action + targeting ----
+    // ---- Run trainer ----
 
     async Task RunTrainerAsync()
     {
@@ -241,12 +492,14 @@ public partial class MainWindow : Window
             SetStatus("Download a trainer first.", attention: true);
             return;
         }
-        if (!TrainerDownload.TryReadRunnable(row.Key, _downloadedTrainerDir, out _, out _, out var error))
+        var trainerDir = _downloadedTrainerDir;
+        var selectedRelease = _selectedRelease;
+        if (!TrainerDownload.TryReadRunnable(row.Key, trainerDir, out _, out _, out var error))
         {
             SetStatus(error, attention: true);
             return;
         }
-        var trainerExe = Path.Combine(_downloadedTrainerDir, "trainer.exe");
+        var trainerExe = IOPath.Combine(trainerDir, "trainer.exe");
         _busy = true;
         UpdateActionButtons();
         try
@@ -271,7 +524,7 @@ public partial class MainWindow : Window
                 return;
             }
             var confirmed = await ConfirmDialog.AskAsync(this, "Run trainer",
-                $"Game: {row.Name}\nTrainer: {trainerExe}\nSource: {_selectedRelease.DownloadUrl}\n" +
+                $"Game: {row.Name}\nTrainer: {trainerExe}\nSource: {selectedRelease.DownloadUrl}\n" +
                 $"Prefix: {resolved.Target.PrefixCanonical}\n\nProton is not a security sandbox. Run this trainer?",
                 "Run trainer");
             if (!confirmed)
@@ -279,21 +532,54 @@ public partial class MainWindow : Window
                 SetStatus("Trainer launch cancelled.");
                 return;
             }
+
+            // Recheck cached trainer, live target, and runtimes at dispatch under advisory prefix lock.
+            using var prefixLock = PrefixLock.Acquire(resolved.Target.PrefixCanonical);
+            if (!TrainerDownload.TryReadRunnable(row.Key, trainerDir, out _, out _, out var dispatchError))
+            {
+                SetStatus(dispatchError, attention: true);
+                return;
+            }
+            var rechecked = await Task.Run(() => ResolveRowTarget(row));
+            if (!rechecked.Ok || rechecked.Target is null)
+            {
+                SetStatus(rechecked.Error.Length > 0 ? rechecked.Error : "The game session vanished before launch.",
+                    attention: true);
+                return;
+            }
+            if (rechecked.Target.PrefixCanonical != resolved.Target.PrefixCanonical
+                || rechecked.Target.WineserverPid != resolved.Target.WineserverPid
+                || rechecked.Target.ProtonDir != resolved.Target.ProtonDir)
+            {
+                SetStatus("The running game session changed while awaiting confirmation; click Run trainer again.",
+                    attention: true);
+                return;
+            }
+            var recheckedRuntime = ProtonRuntime.ReadRuntimeStatus(rechecked.Target.PrefixCanonical);
+            if (!recheckedRuntime.Ready)
+            {
+                SetStatus(recheckedRuntime.Unknown
+                    ? (recheckedRuntime.UnknownReason ?? "Registry unreadable; cannot verify runtimes.")
+                    : $"Prefix is missing {string.Join(", ", recheckedRuntime.Missing)}. Use Prepare prefix first.",
+                    attention: true);
+                return;
+            }
+
             ProcessSpec spec;
-            if (resolved.Steam is { } steam)
+            if (rechecked.Steam is { } steam)
             {
                 var root = SteamDiscovery.DefaultSteamRoot() ?? steam.SteamRoot;
-                spec = GameLaunch.SteamTrainerCommand(trainerExe, steam, resolved.Target, root);
+                spec = GameLaunch.SteamTrainerCommand(trainerExe, steam, rechecked.Target, root);
             }
             else
             {
-                spec = GameLaunch.LocalTrainerCommand(trainerExe, resolved.Profile!, resolved.GameCwd);
+                spec = GameLaunch.LocalTrainerCommand(trainerExe, rechecked.Profile!, rechecked.GameCwd);
             }
-            var child = _processHost.Start(spec);
+            var child = _processHost.Start(spec, role: "Trainer");
             SetStatus($"Trainer process started (pid {child.Process.Id}).");
         }
         catch (Exception e) when (e is RunningTargetResolver.ResolutionException or TrainerDownload.DownloadException
-            or InvalidOperationException or Win32Exception)
+            or InvalidOperationException or Win32Exception or IOException)
         {
             SetStatus(e.Message, attention: true);
         }
@@ -301,8 +587,13 @@ public partial class MainWindow : Window
         {
             _busy = false;
             UpdateActionButtons();
+            UpdateFlowUi();
         }
     }
+
+    static string? ResolveFaugusProton(string faugusPrefix) =>
+        PrefixPreparer.ProtonDirFromConfigInfo(faugusPrefix)
+        ?? PrefixPreparer.ProtonDirFromConfigInfo(IOPath.GetDirectoryName(faugusPrefix.TrimEnd('/')) ?? "");
 
     RowTarget ResolveRowTarget(GameRow row)
     {
@@ -327,13 +618,15 @@ public partial class MainWindow : Window
                     if (profile is null)
                         return new(false, "No runtime profile assigned; choose one under Add game.", null, null, null, null);
                     var target = RunningTargetResolver.ResolveLocal(game, profile);
-                    return new(true, "", target, null, profile, Path.GetDirectoryName(game.GameExe));
+                    return new(true, "", target, null, profile, IOPath.GetDirectoryName(game.GameExe));
                 }
                 case GameId.Faugus faugus:
                 {
                     if (string.IsNullOrWhiteSpace(faugus.Prefix) || !Directory.Exists(faugus.Prefix))
                         return new(false, "Faugus entry has no usable prefix; check Faugus settings.", null, null, null, null);
-                    var proton = PrefixPreparer.ProtonDirFromConfigInfo(faugus.Prefix) ?? "";
+                    var proton = ResolveFaugusProton(faugus.Prefix) ?? "";
+                    if (proton.Length == 0)
+                        return new(false, "Could not determine the Proton build from this Faugus prefix's config_info.", null, null, null, null);
                     var game = new LocalGame
                     {
                         Id = Guid.NewGuid(), Name = faugus.Title, GameExe = faugus.Path, ProfileId = Guid.Empty,
@@ -343,7 +636,7 @@ public partial class MainWindow : Window
                         Id = Guid.Empty, Label = "Faugus", PrefixRoot = faugus.Prefix, ProtonDir = proton,
                     };
                     var target = RunningTargetResolver.ResolveLocal(game, profile);
-                    return new(true, "", target, null, profile, Path.GetDirectoryName(faugus.Path));
+                    return new(true, "", target, null, profile, IOPath.GetDirectoryName(faugus.Path));
                 }
             }
         }
@@ -360,11 +653,21 @@ public partial class MainWindow : Window
 
     // ---- Start game ----
 
+    void CancelGameWait()
+    {
+        if (_waitCts is null) return;
+        try { _waitCts.Cancel(); } catch { }
+        _waitCts.Dispose();
+        _waitCts = null;
+        _waitingForGame = false;
+        CancelWaitButton.IsVisible = false;
+        if (!_busy && !_catalogLoading) WorkProgress.IsVisible = false;
+        UpdateFlowUi();
+    }
+
     async Task StartGameAsync(GameRow row)
     {
         if (_busy) return;
-        _busy = true;
-        UpdateActionButtons();
         try
         {
             ProcessSpec spec;
@@ -380,7 +683,7 @@ public partial class MainWindow : Window
                     var profile = _store.Profiles.FirstOrDefault(p => p.Id == game.ProfileId)
                         ?? throw new InvalidOperationException("No runtime profile assigned; choose one under Add game.");
                     if (string.IsNullOrWhiteSpace(profile.ProtonDir)
-                        || !File.Exists(Path.Combine(profile.ProtonDir, "proton")))
+                        || !File.Exists(IOPath.Combine(profile.ProtonDir, "proton")))
                         throw new InvalidOperationException("The game's profile has no installed Proton runner; edit the profile under Add game.");
                     if (!Directory.Exists(profile.PrefixRoot))
                         throw new InvalidOperationException("The game's prefix is not present; use Prepare prefix first.");
@@ -393,47 +696,58 @@ public partial class MainWindow : Window
                 default:
                     throw new InvalidOperationException("Unsupported game entry.");
             }
-            _processHost.Start(spec);
-            SetStatus("Waiting for the game…");
-            _waitCts?.Cancel();
+            _processHost.Start(spec, role: "Game");
+            CancelGameWait();
             _waitCts = new CancellationTokenSource();
             var token = _waitCts.Token;
             var key = row.Key;
-            var result = await Task.Run(() =>
+            _waitingForGame = true;
+            CancelWaitButton.IsVisible = true;
+            WorkProgress.IsVisible = true;
+            UpdateFlowUi();
+            SetStatus($"Waiting for {row.Name} to appear in its prefix…");
+
+            var result = await Task.Run(async () =>
             {
                 var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(120);
                 while (DateTime.UtcNow < deadline && !token.IsCancellationRequested)
                 {
                     var probe = ResolveRowTarget(row);
                     if (probe.Ok) return probe;
-                    Thread.Sleep(2000);
+                    try { await Task.Delay(2000, token).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { break; }
                 }
                 return token.IsCancellationRequested
-                    ? new RowTarget(false, "Waiting cancelled.", null, null, null, null)
+                    ? new RowTarget(false, "Stopped waiting for the game.", null, null, null, null)
                     : new RowTarget(false, "The game did not appear in this prefix within 120 seconds.", null, null, null, null);
             });
+
             Dispatcher.UIThread.Post(() =>
             {
+                _waitingForGame = false;
+                CancelWaitButton.IsVisible = false;
+                if (!_busy && !_catalogLoading) WorkProgress.IsVisible = false;
                 if (Model.Selected?.Key != key) return;
                 if (result.Ok)
                 {
+                    _selectedRunning = true;
+                    PopulatePrefixDetails(row);
                     SetStatus($"{row.Name} is running in its prefix.");
                     UpdatePrimaryAction();
+                    if (HasVerifiedTrainer() && _prefixReady)
+                        SetActiveStep(FlowStep.Launch);
                 }
                 else
                 {
-                    SetStatus(result.Error, attention: true);
+                    UpdateFlowUi();
+                    SetStatus(result.Error, attention: !token.IsCancellationRequested);
                 }
             });
         }
-        catch (Exception e) when (e is InvalidOperationException or Win32Exception)
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or Win32Exception)
         {
+            CancelGameWait();
             SetStatus(e.Message, attention: true);
-        }
-        finally
-        {
-            _busy = false;
-            UpdateActionButtons();
         }
     }
 
@@ -449,6 +763,7 @@ public partial class MainWindow : Window
             string proton;
             SteamGame? steamGame = null;
             PrefixProfile? profile = null;
+            string? backupParent = null;
             switch (row.Id)
             {
                 case GameId.Steam steamId:
@@ -462,6 +777,7 @@ public partial class MainWindow : Window
                     prefix = steamGame.WinePrefix;
                     proton = PrefixPreparer.ProtonDirFromConfigInfo(steamGame.CompatData)
                         ?? "unknown — start the game once with its selected Proton, then refresh";
+                    backupParent = IOPath.Combine(steamGame.CompatData, ".fling-launcher-backups");
                     break;
                 }
                 case GameId.Local localId:
@@ -475,35 +791,80 @@ public partial class MainWindow : Window
                     }
                     prefix = profile.PrefixRoot;
                     proton = profile.ProtonDir.Length > 0 ? profile.ProtonDir : "not set";
+                    if (!profile.Owned && LinuxProcess.Canonical(prefix) is { } extCanonical)
+                        backupParent = PrefixPreparer.ExternalBackupParent(extCanonical);
                     break;
                 }
-                case GameId.Faugus:
-                    SetStatus("Faugus manages this prefix; prepare it through Faugus.", attention: true);
-                    return;
+                case GameId.Faugus faugus:
+                {
+                    var faugusCanonical = LinuxProcess.Canonical(faugus.Prefix);
+                    if (faugusCanonical is null)
+                    {
+                        SetStatus("Faugus prefix is missing on disk; start the game once in Faugus first.", attention: true);
+                        return;
+                    }
+                    var faugusProton = ResolveFaugusProton(faugusCanonical);
+                    if (faugusProton is null)
+                    {
+                        SetStatus("Could not determine the Proton build from this Faugus prefix's config_info; start the game once in Faugus first.", attention: true);
+                        return;
+                    }
+                    prefix = faugusCanonical;
+                    proton = faugusProton;
+                    backupParent = PrefixPreparer.ExternalBackupParent(faugusCanonical);
+                    profile = new PrefixProfile
+                    {
+                        Id = Guid.Empty,
+                        Label = "Faugus",
+                        PrefixRoot = faugusCanonical,
+                        ProtonDir = faugusProton,
+                        Owned = false,
+                    };
+                    break;
+                }
                 default:
                     return;
             }
-            var status = ProtonRuntime.ReadRuntimeStatus(prefix);
-            if (status.Unknown)
+
+            // App-owned local prefixes that do not exist yet will be initialized by PrepareLocalAsync.
+            var needsInit = profile is { Owned: true } && !File.Exists(IOPath.Combine(prefix, "system.reg"));
+            IReadOnlyList<string> missing;
+            if (needsInit)
             {
-                SetStatus(status.UnknownReason ?? "Registry unreadable.", attention: true);
-                return;
+                if (string.IsNullOrWhiteSpace(profile!.ProtonDir) || !File.Exists(IOPath.Combine(profile.ProtonDir, "proton")))
+                {
+                    SetStatus("Choose an installed Proton directory containing the `proton` executable.", attention: true);
+                    return;
+                }
+                missing = ["vcrun2022", "dotnet48"];
             }
-            if (status.Ready)
+            else
             {
-                SetStatus("Prefix already has .NET 4.8 and VC++ 2022.");
-                PopulatePrefixDetails(row);
-                return;
+                var status = ProtonRuntime.ReadRuntimeStatus(prefix);
+                if (status.Unknown)
+                {
+                    SetStatus(status.UnknownReason ?? "Registry unreadable.", attention: true);
+                    return;
+                }
+                if (status.Ready)
+                {
+                    SetStatus("Prefix already has .NET 4.8 and VC++ 2022.");
+                    PopulatePrefixDetails(row);
+                    UpdateFlowUi();
+                    return;
+                }
+                missing = PrefixPreparer.MissingVerbs(status);
             }
-            var missing = PrefixPreparer.MissingVerbs(status);
-            var backupParent = steamGame is null
-                ? null
-                : Path.Combine(steamGame.CompatData, ".fling-launcher-backups");
+
+            var toolNote = steamGame is not null
+                ? "Steam must be closed and no wineserver may be using this prefix."
+                : "No game or wineserver may be using this prefix (uses UMU winetricks).";
             var summary =
-                $"Game: {row.Name}\nPrefix: {prefix}\nProton: {proton}\nMissing: {string.Join(", ", missing)}" +
+                $"Game: {row.Name}\nPrefix: {prefix}\nProton: {proton}" +
+                (needsInit ? "\nStep 1: Initialize new app-owned prefix with UMU" : "") +
+                $"\nMissing: {string.Join(", ", missing)}" +
                 (backupParent is null ? "" : $"\nBackup parent: {backupParent}") +
-                (steamGame is null ? "" : "\n\nSteam must be closed and no wineserver may be using this prefix.") +
-                "\n\nInstall the missing runtimes now?";
+                $"\n\n{toolNote}\n\nInstall the missing runtimes now?";
             if (!await ConfirmDialog.AskAsync(this, "Prepare prefix", summary, "Install"))
                 return;
             _busy = true;
@@ -527,6 +888,8 @@ public partial class MainWindow : Window
             SetStatus(outcome.Message + (outcome.BackupPath is null ? "" : $" Backup: {outcome.BackupPath}"),
                 attention: !outcome.Ok);
             PopulatePrefixDetails(row);
+            if (outcome.Ok && Model.Selected?.Key == row.Key)
+                SetActiveStep(RecommendedStep());
         }
         catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException
             or PrefixPreparer.PrepareException)
@@ -536,19 +899,27 @@ public partial class MainWindow : Window
         finally
         {
             _busy = false;
-            WorkProgress.IsVisible = false;
+            if (!_waitingForGame && !_catalogLoading) WorkProgress.IsVisible = false;
             PreparePrefixButton.Content = "Prepare prefix";
             UpdateActionButtons();
+            UpdateFlowUi();
         }
     }
 
     void OpenFlingPage()
     {
-        if (Model.Selected is not { } game) return;
+        if (Model.Selected is not { } _) return;
         var url = _selectedRelease?.PageUrl.ToString() ?? FlingCatalog.AllTrainersUrl;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !TrainerDownload.IsSameFlingOrigin(uri))
+        {
+            SetStatus("Refusing to open a non-FLiNG URL.", attention: true);
+            return;
+        }
         try
         {
-            Process.Start(new ProcessStartInfo { FileName = "xdg-open", Arguments = url, UseShellExecute = false });
+            var psi = new ProcessStartInfo { FileName = "xdg-open", UseShellExecute = false };
+            psi.ArgumentList.Add(uri.ToString());
+            using var p = Process.Start(psi);
         }
         catch (Exception e)
         {
@@ -558,13 +929,18 @@ public partial class MainWindow : Window
 
     // ---- Detail pane state ----
 
-    void UpdateDetailPane()
+    void UpdateDetailPane(bool selectRecommendedStep = false)
     {
         var sel = Model.Selected;
         GameHeading.Text = sel?.Name ?? "Library";
+        GameKindBadge.IsVisible = sel is not null;
+        GameKindText.Text = sel?.Kind ?? "";
         GameSubheading.Text = sel is null
-            ? "Add a local game or import from Faugus."
-            : $"{sel.Kind} entry{(sel.Hidden ? " — hidden" : "")} — choose a release or launch below.";
+            ? "Select a game on the left, or add a local game to begin."
+            : $"{sel.Kind} entry{(sel.Hidden ? " — hidden" : "")} — follow the 4 steps below or pick any step directly.";
+        SearchBox.PlaceholderText = sel is null
+            ? "Select a game to search FLiNG trainers…"
+            : $"Search FLiNG for “{sel.Name}”, or type another title…";
         SignatureLine.Text = sel is null
             ? "Choose a game, search FLiNG, pick a release."
             : $"Release for {sel.Name}: none selected.";
@@ -591,15 +967,59 @@ public partial class MainWindow : Window
         _syncingReleases = false;
         _syncingDownloaded = false;
         PrimaryActionButton.Content = "Search";
+        _selectedRunning = false;
+        RunningBadge.IsVisible = false;
         PopulatePrefixDetails(sel);
         UpdateSectionHints();
         UpdateReleaseSelection();
         UpdateActionButtons();
+        if (selectRecommendedStep)
+            SetActiveStep(RecommendedStep());
+        else
+            UpdateFlowUi();
+        if (sel is not null) _ = ProbeRunningStateAsync(sel, allowAutoAdvance: selectRecommendedStep);
+    }
+
+    async Task ProbeRunningStateAsync(GameRow row, bool allowAutoAdvance)
+    {
+        if (_probingRunning) return;
+        _probingRunning = true;
+        var key = row.Key;
+        try
+        {
+            var running = await Task.Run(() => ResolveRowTarget(row).Ok);
+            if (Model.Selected?.Key != key) return;
+            var changed = _selectedRunning != running || RunningBadge.IsVisible != running;
+            if (changed)
+            {
+                var becameRunning = !_selectedRunning && running;
+                _selectedRunning = running;
+                RunningBadge.IsVisible = running;
+                UpdateActionButtons();
+                if (becameRunning && allowAutoAdvance && _activeStep == FlowStep.Game
+                    && HasVerifiedTrainer() && _prefixReady)
+                    SetActiveStep(FlowStep.Launch);
+                else
+                    UpdateFlowUi();
+            }
+        }
+        catch
+        {
+            // Read-only probe must never disturb the UI.
+        }
+        finally
+        {
+            _probingRunning = false;
+            if (Model.Selected is { } current && current.Key != key && !_busy)
+                _ = ProbeRunningStateAsync(current, allowAutoAdvance: true);
+        }
     }
 
     void UpdateSectionHints()
     {
         ReleasesEmpty.IsVisible = Model.Releases.Count == 0;
+        ReleasesCountBadge.IsVisible = Model.Releases.Count > 0;
+        ReleasesCountText.Text = Model.Releases.Count.ToString();
         DownloadedEmpty.IsVisible = Model.Downloaded.Count == 0;
         DeleteAllDownloadedButton.IsVisible = Model.Downloaded.Count > 0;
         DeleteAllDownloadedButton.IsEnabled = !_busy && Model.Downloaded.Count > 0;
@@ -610,13 +1030,17 @@ public partial class MainWindow : Window
     {
         PrefixPath.Text = "—";
         ProtonPath.Text = "—";
-        SetIndicator(DotNetIndicator, "—");
-        SetIndicator(VcIndicator, "—");
+        SetIndicator(DotNetPill, DotNetIndicator, "—");
+        SetIndicator(VcPill, VcIndicator, "—");
+        SetReadinessBadge(null);
         PrefixDiag.Text = "";
+        _prefixReady = false;
+        _prefixNeedsFirstLaunch = false;
+        _prefixCanPrepare = false;
+        _prefixSummary = "Check runtimes";
         if (sel is null) return;
         try
         {
-            // Local rows: profile prefix + named runner. Steam rows: standard compatdata/pfx + config_info runner.
             switch (sel.Id)
             {
                 case GameId.Local localId:
@@ -628,11 +1052,28 @@ public partial class MainWindow : Window
                     if (profile is null)
                     {
                         PrefixDiag.Text = "No runtime profile assigned; choose one under Add game.";
+                        _prefixSummary = "No profile";
                         return;
                     }
                     PrefixPath.Text = profile.PrefixRoot;
                     ProtonPath.Text = profile.ProtonDir.Length > 0 ? profile.ProtonDir : "not set";
-                    ApplyRuntimeStatus(ProtonRuntime.ReadRuntimeStatus(profile.PrefixRoot));
+                    var status = ProtonRuntime.ReadRuntimeStatus(profile.PrefixRoot);
+                    ApplyRuntimeStatus(status);
+                    var hasProton = !string.IsNullOrWhiteSpace(profile.ProtonDir)
+                        && File.Exists(IOPath.Combine(profile.ProtonDir, "proton"));
+                    if (profile.Owned && !File.Exists(IOPath.Combine(profile.PrefixRoot, "system.reg")))
+                    {
+                        PrefixDiag.Text = "App-owned prefix not initialized yet; click Prepare prefix to create it and install runtimes.";
+                        SetReadinessBadge("Needs init", ok: false, attention: true);
+                        _prefixSummary = "Needs init";
+                        _prefixCanPrepare = hasProton;
+                    }
+                    else
+                    {
+                        _prefixCanPrepare = !status.Ready && !status.Unknown && hasProton;
+                        if (!status.Ready && !status.Unknown && !profile.Owned)
+                            PrefixDiag.Text += " A pre-setup backup will be created before installing.";
+                    }
                     break;
                 }
                 case GameId.Steam appId:
@@ -641,6 +1082,7 @@ public partial class MainWindow : Window
                     if (game is null)
                     {
                         PrefixDiag.Text = "Steam entry no longer discovered; refresh the library.";
+                        _prefixSummary = "Not discovered";
                         return;
                     }
                     PrefixPath.Text = game.WinePrefix;
@@ -649,42 +1091,106 @@ public partial class MainWindow : Window
                     var status = ProtonRuntime.ReadRuntimeStatus(game.WinePrefix);
                     ApplyRuntimeStatus(status);
                     if (!Directory.Exists(game.WinePrefix))
-                        PrefixDiag.Text = "Launch this game with Proton in Steam first; the prefix is not initialized.";
+                    {
+                        PrefixDiag.Text = "Launch this game once with Proton in Steam first; the prefix is not initialized yet.";
+                        SetReadinessBadge("Not initialized", ok: false, attention: true);
+                        _prefixNeedsFirstLaunch = true;
+                        _prefixCanPrepare = false;
+                        _prefixSummary = "Launch once first";
+                    }
+                    else
+                    {
+                        _prefixCanPrepare = !status.Ready && !status.Unknown;
+                        if (_prefixCanPrepare)
+                            PrefixDiag.Text += " Close Steam before clicking Prepare prefix (a backup is created first).";
+                    }
                     break;
                 }
                 case GameId.Faugus faugus:
-                    PrefixDiag.Text = "Faugus manages this prefix; Start in Faugus delegates to faugus-launcher.";
+                {
                     if (faugus.Prefix.Length > 0 && Directory.Exists(faugus.Prefix))
                     {
                         PrefixPath.Text = faugus.Prefix;
-                        var proton = PrefixPreparer.ProtonDirFromConfigInfo(faugus.Prefix);
-                        ProtonPath.Text = proton ?? "runner per Faugus config";
-                        ApplyRuntimeStatus(ProtonRuntime.ReadRuntimeStatus(faugus.Prefix));
+                        var proton = ResolveFaugusProton(faugus.Prefix);
+                        ProtonPath.Text = proton ?? "unknown — launch once in Faugus so config_info is written";
+                        var status = ProtonRuntime.ReadRuntimeStatus(faugus.Prefix);
+                        ApplyRuntimeStatus(status);
+                        _prefixCanPrepare = !status.Ready && !status.Unknown && proton is not null;
+                        if (_prefixCanPrepare)
+                            PrefixDiag.Text += " Prepared via UMU winetricks with a pre-setup backup.";
+                        else if (status.Ready)
+                            PrefixDiag.Text = "Prefix has .NET 4.8 and VC++ 2022 ready.";
+                    }
+                    else
+                    {
+                        PrefixDiag.Text = "Faugus prefix not found on disk; start the game once in Faugus first.";
+                        SetReadinessBadge("Not initialized", ok: false, attention: true);
+                        _prefixSummary = "Not initialized";
                     }
                     break;
+                }
             }
         }
         catch (Exception e)
         {
             PrefixDiag.Text = $"Read-only diagnosis failed: {e.Message}";
+            _prefixSummary = "Unknown";
         }
     }
 
     void ApplyRuntimeStatus(RuntimeStatus status)
     {
-        SetIndicator(DotNetIndicator, status.Unknown ? "unknown" : status.DotNetReady ? "present" : "missing");
-        SetIndicator(VcIndicator, status.Unknown ? "unknown" : status.VcReady ? "present" : "missing");
+        SetIndicator(DotNetPill, DotNetIndicator, status.Unknown ? "unknown" : status.DotNetReady ? "present" : "missing");
+        SetIndicator(VcPill, VcIndicator, status.Unknown ? "unknown" : status.VcReady ? "present" : "missing");
+        _prefixReady = status.Ready;
+        if (status.Ready)
+        {
+            SetReadinessBadge("Runtimes ready", ok: true, attention: false);
+            _prefixSummary = "Ready";
+        }
+        else if (status.Missing.Count > 0)
+        {
+            SetReadinessBadge("Runtimes missing", ok: false, attention: true);
+            _prefixSummary = "Missing runtimes";
+        }
+        else if (status.Unknown)
+        {
+            SetReadinessBadge("Prefix unknown", ok: false, attention: false);
+            _prefixSummary = "Unknown";
+        }
+
         if (status.Missing.Count > 0)
             PrefixDiag.Text = $"Missing: {string.Join(", ", status.Missing)}.";
         else if (status.Unknown)
             PrefixDiag.Text = status.UnknownReason ?? "Registry unreadable.";
     }
 
-    static void SetIndicator(TextBlock indicator, string text)
+    void SetReadinessBadge(string? label, bool ok = false, bool attention = false)
+    {
+        if (label is null)
+        {
+            PrefixReadinessBadge.IsVisible = false;
+            return;
+        }
+        PrefixReadinessBadge.IsVisible = true;
+        PrefixReadinessText.Text = label;
+        PrefixReadinessBadge.Classes.Set("ok", ok);
+        PrefixReadinessBadge.Classes.Set("attention", attention);
+        PrefixReadinessText.Classes.Set("ok", ok);
+        PrefixReadinessText.Classes.Set("attention", attention);
+        PrefixReadinessText.Classes.Set("muted", !ok && !attention);
+    }
+
+    static void SetIndicator(Border pill, TextBlock indicator, string text)
     {
         indicator.Text = text;
-        indicator.Classes.Set("ok", text == "present");
-        indicator.Classes.Set("attention", text == "missing");
+        var isOk = text == "present";
+        var isAttention = text == "missing";
+        pill.Classes.Set("ok", isOk);
+        pill.Classes.Set("attention", isAttention);
+        indicator.Classes.Set("ok", isOk);
+        indicator.Classes.Set("attention", isAttention);
+        indicator.Classes.Set("muted", !isOk && !isAttention);
     }
 
     void UpdateReleaseSelection()
@@ -698,51 +1204,62 @@ public partial class MainWindow : Window
         UpdatePrimaryAction();
     }
 
-    /// <summary>The strip exposes exactly one primary next action, never chained automatically.</summary>
+    /// <summary>Updates PrimaryActionButton (Download / Run trainer) and refreshes the 4-step flow UI.</summary>
     void UpdatePrimaryAction()
     {
         PrimaryActionButton.IsEnabled = !_busy && Model.Selected is not null;
         if (Model.Selected is null || _selectedRelease is null)
         {
-            // Search lives in the toolbar; the detail primary appears only for Download / Run trainer.
             PrimaryActionButton.Content = "Search";
             PrimaryActionButton.IsVisible = false;
+            UpdateActionButtons();
+            UpdateFlowUi();
             return;
         }
-        if (_downloadedTrainerDir is not null && TrainerDownload.IsCachedComplete(_downloadedTrainerDir))
-        {
+        if (HasVerifiedTrainer())
             PrimaryActionButton.Content = "Run trainer";
-        }
         else
-        {
             PrimaryActionButton.Content = "Download";
-        }
         PrimaryActionButton.IsVisible = true;
         UpdateActionButtons();
+        UpdateFlowUi();
     }
 
     void UpdateActionButtons()
     {
         var sel = Model.Selected;
-        StartButton.IsEnabled = sel is not null && !_busy;
-        StartButton.Content = sel?.Id switch
-        {
-            GameId.Steam => "Start in Steam",
-            GameId.Faugus => "Start in Faugus",
-            GameId.Local => "Start game",
-            _ => "Start game",
-        };
-        PreparePrefixButton.IsEnabled = sel is not null && !_busy;
-        ToggleHideButton.IsEnabled = sel is not null && !_busy;
-        ToggleHideButton.Content = sel?.Hidden == true ? "Unhide game" : "Hide game";
+        StartButton.IsEnabled = sel is not null && !_busy && !_selectedRunning;
+        StartButton.Content = _selectedRunning
+            ? "Game running"
+            : sel?.Id switch
+            {
+                GameId.Steam => "Start in Steam",
+                GameId.Faugus => "Start in Faugus",
+                GameId.Local => "Start game",
+                _ => "Start game",
+            };
+        PreparePrefixButton.IsEnabled = sel is not null && !_busy && !_selectedRunning && !_prefixReady;
+        ToolTip.SetTip(PreparePrefixButton,
+            _selectedRunning
+                ? "Close the game before preparing its prefix"
+                : _prefixReady
+                    ? "Prefix already has .NET 4.8 and VC++ 2022"
+                    : null);
         SecondaryActionButton.IsEnabled = sel is not null;
         PrimaryActionButton.IsEnabled = !_busy && sel is not null;
+        SearchBox.IsEnabled = sel is not null && !_busy;
+        SearchButton.IsEnabled = sel is not null && !_busy;
+        RefreshCatalogButton.IsEnabled = sel is not null && !_busy;
+        DeleteAllDownloadedButton.IsEnabled = !_busy && Model.Downloaded.Count > 0;
+        RefreshLibraryButton.IsEnabled = !_busy;
+        AddGameButton.IsEnabled = !_busy;
     }
 
     void UpdateRailHeader()
     {
         var hiddenCount = Model.Rows.Count(r => r.Hidden);
         ShowHiddenToggle.Content = hiddenCount > 0 ? $"Show hidden ({hiddenCount})" : "Show hidden";
+        RailCountText.Text = Model.RailRows.Count.ToString();
     }
 
     void ApplyTheme(string theme, bool save)
@@ -761,15 +1278,11 @@ public partial class MainWindow : Window
     void OnToggleTheme(object? sender, RoutedEventArgs e) =>
         ApplyTheme(_theme == "light" ? "dark" : "light", save: true);
 
-    void OnToggleSearch(object? sender, RoutedEventArgs e) => ToggleSearch();
-
-    void ToggleSearch(bool? open = null)
+    void FocusSearch()
     {
-        var show = open ?? !SearchPanel.IsVisible;
-        SearchPanel.IsVisible = show;
-        SearchToggleButton.Classes.Set("active", show);
-        ToolTip.SetTip(SearchToggleButton, show ? "Close search" : "Open search");
-        if (show) SearchBox.Focus();
+        SetActiveStep(FlowStep.Trainer);
+        SearchBox.Focus();
+        SearchBox.SelectAll();
     }
 
     void OnShowHiddenToggle(object? sender, RoutedEventArgs e)
@@ -779,13 +1292,8 @@ public partial class MainWindow : Window
         _syncingRail = true;
         GameRail.SelectedItem = Model.Selected;
         _syncingRail = false;
-        UpdateDetailPane();
+        UpdateDetailPane(selectRecommendedStep: true);
         UpdateRailHeader();
-    }
-
-    void OnToggleHide(object? sender, RoutedEventArgs e)
-    {
-        if (Model.Selected is { } row) SetHidden(row, !row.Hidden);
     }
 
     void OnHideRowClick(object? sender, RoutedEventArgs e)
@@ -797,6 +1305,11 @@ public partial class MainWindow : Window
     void SetHidden(GameRow row, bool hide)
     {
         if (_busy) return;
+        if (_libraryLoadFailed)
+        {
+            SetStatus("Cannot save hidden games while library.json is malformed; fix or remove it first.", attention: true);
+            return;
+        }
         var key = row.Key;
         var keys = (_store.HiddenGameKeys ?? []).ToList();
         if (hide)
@@ -828,7 +1341,7 @@ public partial class MainWindow : Window
         GameRail.SelectedItem = Model.Selected;
         _syncingRail = false;
         UpdateRailHeader();
-        UpdateDetailPane();
+        UpdateDetailPane(selectRecommendedStep: true);
         SetStatus(hide
             ? $"Hidden {row.Name}. Turn on Show hidden to restore it."
             : $"Unhidden {row.Name}.");
@@ -850,40 +1363,64 @@ public partial class MainWindow : Window
 
     async Task DeleteDownloadedAsync(GameRow game, TrainerDownload.DownloadedTrainer download)
     {
-        if (!await ConfirmDialog.AskAsync(this, "Delete trainer",
-                $"Delete {download.Record.Label}?\n{download.Dir}\n\nThe cached trainer files will be removed from disk.",
-                "Delete"))
-            return;
-        if (!TrainerDownload.DeleteDownloaded(game.Key, download.Dir, out var error))
+        if (_busy) return;
+        _busy = true;
+        UpdateActionButtons();
+        try
         {
-            SetStatus(error, attention: true);
-            return;
+            if (!await ConfirmDialog.AskAsync(this, "Delete trainer",
+                    $"Delete {download.Record.Label}?\n{download.Dir}\n\nThe cached trainer files will be removed from disk.",
+                    "Delete"))
+                return;
+            if (!TrainerDownload.DeleteDownloaded(game.Key, download.Dir, out var error))
+            {
+                SetStatus(error, attention: true);
+                return;
+            }
+            if (Model.Selected?.Key != game.Key) return;
+            RefreshDownloadedUi(game);
+            SetStatus($"Deleted {download.Record.Label}.");
         }
-        if (Model.Selected?.Key != game.Key) return;
-        RefreshDownloadedUi(game);
-        SetStatus($"Deleted {download.Record.Label}.");
+        finally
+        {
+            _busy = false;
+            UpdateActionButtons();
+            UpdateFlowUi();
+        }
     }
 
     async Task DeleteAllDownloadedAsync(GameRow game)
     {
+        if (_busy) return;
         var downloads = Model.Downloaded.ToList();
         if (downloads.Count == 0) return;
-        if (!await ConfirmDialog.AskAsync(this, "Delete all trainers",
-                $"Delete all {downloads.Count} downloaded trainer(s) for {game.Name}?\n{TrainerDownload.TrainersRoot(game.Key)}",
-                "Delete all"))
-            return;
-        var failed = new List<string>();
-        foreach (var download in downloads)
+        _busy = true;
+        UpdateActionButtons();
+        try
         {
-            if (!TrainerDownload.DeleteDownloaded(game.Key, download.Dir, out var error))
-                failed.Add($"{download.Record.Label}: {error}");
+            if (!await ConfirmDialog.AskAsync(this, "Delete all trainers",
+                    $"Delete all {downloads.Count} downloaded trainer(s) for {game.Name}?\n{TrainerDownload.TrainersRoot(game.Key)}",
+                    "Delete all"))
+                return;
+            var failed = new List<string>();
+            foreach (var download in downloads)
+            {
+                if (!TrainerDownload.DeleteDownloaded(game.Key, download.Dir, out var error))
+                    failed.Add($"{download.Record.Label}: {error}");
+            }
+            if (Model.Selected?.Key != game.Key) return;
+            RefreshDownloadedUi(game);
+            SetStatus(failed.Count == 0
+                    ? $"Deleted all {downloads.Count} downloaded trainer(s) for {game.Name}."
+                    : $"Deleted with errors: {string.Join("; ", failed)}",
+                attention: failed.Count > 0);
         }
-        if (Model.Selected?.Key != game.Key) return;
-        RefreshDownloadedUi(game);
-        SetStatus(failed.Count == 0
-                ? $"Deleted all {downloads.Count} downloaded trainer(s) for {game.Name}."
-                : $"Deleted with errors: {string.Join("; ", failed)}",
-            attention: failed.Count > 0);
+        finally
+        {
+            _busy = false;
+            UpdateActionButtons();
+            UpdateFlowUi();
+        }
     }
 
     void RefreshDownloadedUi(GameRow game)
@@ -922,25 +1459,29 @@ public partial class MainWindow : Window
     {
         FooterStatus.Text = text;
         FooterStatus.Classes.Set("attention", attention);
+        var key = attention ? "ThemeAttentionBrush" : "ThemeMutedBrush";
+        if (Application.Current is { } app && app.TryFindResource(key, ActualThemeVariant, out var res) && res is IBrush brush)
+            FooterDot.Background = brush;
     }
 
-    // ---- Input handlers ----
+    // ---- Input & Step handlers ----
 
     void OnKeyDown(object? sender, Avalonia.Input.KeyEventArgs e)
     {
         if (e.Key == Avalonia.Input.Key.F && e.KeyModifiers == Avalonia.Input.KeyModifiers.Control)
         {
-            ToggleSearch(open: true);
+            FocusSearch();
             e.Handled = true;
         }
-        else if (e.Key == Avalonia.Input.Key.Enter && ReferenceEquals(e.Source, SearchBox))
+        else if (e.Key == Avalonia.Input.Key.Enter && (ReferenceEquals(e.Source, SearchBox) || SearchBox.IsFocused))
         {
             _ = SearchFlingAsync(refreshCatalog: false);
             e.Handled = true;
         }
-        else if (e.Key == Avalonia.Input.Key.Escape && SearchBox.IsFocused && SearchPanel.IsVisible)
+        else if (e.Key == Avalonia.Input.Key.Escape && SearchBox.IsFocused && !string.IsNullOrEmpty(SearchBox.Text))
         {
-            ToggleSearch(open: false);
+            SearchBox.Text = "";
+            Model.SearchText = "";
             e.Handled = true;
         }
         else if (e.Key == Avalonia.Input.Key.Escape)
@@ -959,6 +1500,14 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnSelectStepTrainer(object? sender, RoutedEventArgs e) => SetActiveStep(FlowStep.Trainer);
+
+    private void OnSelectStepPrefix(object? sender, RoutedEventArgs e) => SetActiveStep(FlowStep.Prefix);
+
+    private void OnSelectStepGame(object? sender, RoutedEventArgs e) => SetActiveStep(FlowStep.Game);
+
+    private void OnSelectStepLaunch(object? sender, RoutedEventArgs e) => SetActiveStep(FlowStep.Launch);
+
     private void OnRefreshLibrary(object sender, RoutedEventArgs e) => _ = RefreshLibraryAsync();
 
     private void OnAddGame(object sender, RoutedEventArgs e) => _ = AddGameAsync();
@@ -966,6 +1515,22 @@ public partial class MainWindow : Window
     private void OnSearch(object sender, RoutedEventArgs e) => _ = SearchFlingAsync(refreshCatalog: false);
 
     private void OnRefreshCatalog(object sender, RoutedEventArgs e) => _ = SearchFlingAsync(refreshCatalog: true);
+
+    private void OnDownloadStepClick(object? sender, RoutedEventArgs e) => _ = DownloadSelectedAsync();
+
+    private void OnCatalogMatchChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingMatches || _busy) return;
+        if (Model.Selected is not { } game) return;
+        if (CatalogMatchPicker.SelectedItem is not CatalogEntry chosen) return;
+        var generation = Model.NextGeneration();
+        _ = LoadReleasesForEntryAsync(game, chosen, generation);
+    }
+
+    private void OnCancelWait(object? sender, RoutedEventArgs e) => CancelGameWait();
+
+    private void OnDismissWarnings(object? sender, RoutedEventArgs e) =>
+        DiscoveryWarningsBanner.IsVisible = false;
 
     private void OnPrimaryAction(object sender, RoutedEventArgs e)
     {
@@ -1005,18 +1570,12 @@ public partial class MainWindow : Window
         if (ReleaseList.SelectedItem is not Release release) return;
         _selectedRelease = release;
         var dir = TrainerDownload.TrainerDir(game.Key, release.DownloadUrl);
-        _downloadedTrainerDir = TrainerDownload.IsCachedComplete(dir) ? dir : null;
+        _downloadedTrainerDir = TrainerDownload.TryReadRunnable(game.Key, dir, out _, out _, out _) ? dir : null;
         _syncingDownloaded = true;
         DownloadedList.SelectedItem = Model.Downloaded.FirstOrDefault(d =>
             d.Release.DownloadUrl == release.DownloadUrl);
         _syncingDownloaded = false;
         UpdateReleaseSelection();
-    }
-
-    private void OnTogglePrefixDetails(object? sender, RoutedEventArgs e)
-    {
-        PrefixDetailsBody.IsVisible = !PrefixDetailsBody.IsVisible;
-        PrefixDetailsToggle.Content = PrefixDetailsBody.IsVisible ? "Hide prefix details" : "Prefix details";
     }
 
     private void OnOpenFlingPage(object sender, RoutedEventArgs e) => OpenFlingPage();

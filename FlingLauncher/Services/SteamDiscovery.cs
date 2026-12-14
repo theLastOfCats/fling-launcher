@@ -61,11 +61,11 @@ public static class SteamDiscovery
             }
         }
         // Missing library VDF = root-only scan, no warning.
-        foreach (var library in roots) ScanLibrary(library, scan);
+        foreach (var library in roots) ScanLibrary(root, library, scan);
         return scan;
     }
 
-    static void ScanLibrary(string libraryRoot, SteamScan scan)
+    static void ScanLibrary(string steamRoot, string libraryRoot, SteamScan scan)
     {
         var steamapps = Path.Combine(libraryRoot, "steamapps");
         if (!Directory.Exists(steamapps)) return;
@@ -131,16 +131,11 @@ public static class SteamDiscovery
                 AppId = appid,
                 Name = name,
                 InstallDir = installDir,
-                SteamRoot = root0(scan, libraryRoot),
+                SteamRoot = steamRoot,
                 CompatData = Path.Combine(steamapps, "compatdata", appid.ToString()),
             });
         }
     }
-
-    // The Steam client root that owns a library: libraries live under <root>/steamapps, so their
-    // parent is the client root (both for the canonical library and extra library folders).
-    static string root0(SteamScan scan, string libraryRoot) =>
-        Path.GetDirectoryName(libraryRoot) ?? libraryRoot;
 
     /// <summary>Known tooling apps that are never games.</summary>
     static bool IsTooling(string name) =>

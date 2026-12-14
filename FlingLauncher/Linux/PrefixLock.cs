@@ -1,4 +1,3 @@
-using FlingLauncher.Linux;
 using FlingLauncher.Services;
 
 namespace FlingLauncher.Linux;
@@ -7,8 +6,6 @@ namespace FlingLauncher.Linux;
 /// plus one per app-owned profile GUID. Serialized mutations; per-prefix checks dispatch under lock.</summary>
 public static class PrefixLock
 {
-    static readonly string StateDir = StateDirectory();
-
     static string StateDirectory()
     {
         var xdg = Environment.GetEnvironmentVariable("XDG_STATE_HOME");
@@ -21,25 +18,30 @@ public static class PrefixLock
     }
 
     static string PrefixLockFile((long Dev, long Ino) id) =>
-        Path.Combine(StateDir, $"prefix-{id.Dev:x}-{id.Ino:x}.lock");
+        Path.Combine(StateDirectory(), $"prefix-{id.Dev:x}-{id.Ino:x}.lock");
 
     static string ProfileLockFile(Guid profileId) =>
-        Path.Combine(StateDir, $"profile-{profileId:N}.lock");
+        Path.Combine(StateDirectory(), $"profile-{profileId:N}.lock");
 
     /// <summary>Opens a lock file exclusively (FileShare.None): advisory serialization by file identity.
     /// The returned handle must be disposed when the mutation finishes.</summary>
-    public static IDisposable AcquirePrefix((long Dev, long Ino) identity)
-    {
-        var file = new FileStream(PrefixLockFile(identity), FileMode.OpenOrCreate,
-            FileAccess.ReadWrite, FileShare.None);
-        return file;
-    }
+    public static IDisposable AcquirePrefix((long Dev, long Ino) identity) =>
+        OpenExclusive(PrefixLockFile(identity));
 
-    public static IDisposable AcquireProfile(Guid profileId)
+    public static IDisposable AcquireProfile(Guid profileId) =>
+        OpenExclusive(ProfileLockFile(profileId));
+
+    static IDisposable OpenExclusive(string path)
     {
-        var file = new FileStream(ProfileLockFile(profileId), FileMode.OpenOrCreate,
-            FileAccess.ReadWrite, FileShare.None);
-        return file;
+        try
+        {
+            return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+        catch (IOException e)
+        {
+            throw new InvalidOperationException(
+                "Another operation is already using this prefix; wait for it to finish and retry.", e);
+        }
     }
 
     /// <summary>Resolves a prefix directory to its identity lock, or throws when the prefix vanished.</summary>
@@ -64,16 +66,25 @@ public static class RunningTargetResolver
     public static string ProtonWineserverPath(string protonDir) =>
         Path.Combine(protonDir, "files", "bin", "wineserver");
 
+    static IEnumerable<string> ProtonWineserverCandidates(string protonDir)
+    {
+        yield return Path.Combine(protonDir, "files", "bin", "wineserver");
+        yield return Path.Combine(protonDir, "dist", "bin", "wineserver");
+    }
+
     /// <summary>Resolves the running target for a Steam game: exact AppID, standard compatdata prefix,
-    /// a same-prefix Wine process with an .exe mapped from the game's install directory, and the
-    /// socket the wineserver sees matching the host prefix identity.</summary>
+    /// matching Proton runner executable identity, a same-prefix Wine process with an .exe mapped
+    /// from the game's install directory, and the socket the wineserver sees matching the host prefix.</summary>
     public static RunningTarget ResolveSteam(SteamGame game)
     {
         // The Wine prefix for a Steam game is <compatdata>/pfx; the compatdata root holds
         // config_info and Steam's bookkeeping, not the registry.
         var prefixCanonical = LinuxProcess.Canonical(Path.Combine(game.CompatData, "pfx"))
             ?? throw new ResolutionException("Steam compatdata prefix is not present on disk.");
-        return Resolve(prefixCanonical, game.AppId.ToString(), game.InstallDir, null);
+        var expectedProton = PrefixPreparer.ProtonDirFromConfigInfo(game.CompatData)
+            ?? throw new ResolutionException(
+                "Could not determine the active Proton build from config_info; launch the game once with Proton, then refresh.");
+        return Resolve(prefixCanonical, game.AppId.ToString(), game.InstallDir, null, protonDir: expectedProton);
     }
 
     /// <summary>Resolves the running target for a local game: profile prefix identity, matching runner,
@@ -112,7 +123,7 @@ public static class RunningTargetResolver
             {
                 // Native Steam: exact AppID and the same socket the wineserver sees.
                 if (appId != steamAppId) continue;
-                if (installDir is not null && !PrefixRunsGameExe(pid, installDir))
+                if (installDir is not null && !PrefixRunsGameExe(prefixIdentity, installDir))
                     continue;
                 var socket = LinuxProcess.WineserverSocketPath(pid, claimedPrefix);
                 if (socket is null) continue; // namespace/socket mismatch
@@ -122,13 +133,16 @@ public static class RunningTargetResolver
                 // Local: a Windows process for one of the selected executables in that prefix.
                 // The wineserver itself never maps the game EXE (that lives in its client
                 // processes), so scan the prefix's processes, not the server pid.
-                if (!PrefixRunsAnyExe(claimedPrefix, localExes))
+                if (!PrefixRunsAnyExe(prefixIdentity, localExes))
                     continue;
             }
+            var resolvedProton = !string.IsNullOrWhiteSpace(protonDir) ? protonDir : ProtonDirFromEnv(env.Value);
+            if (string.IsNullOrWhiteSpace(resolvedProton))
+                continue;
             candidates.Add(new RunningTarget
             {
                 PrefixCanonical = claimedPrefix,
-                ProtonDir = protonDir ?? ProtonDirFromEnv(env.Value),
+                ProtonDir = resolvedProton,
                 WineserverPid = pid,
                 SteamAppId = appId is { Length: > 0 } && uint.TryParse(appId, out var id) ? id : null,
             });
@@ -145,42 +159,26 @@ public static class RunningTargetResolver
 
     static bool WineserverMatchesHost(int pid, string? protonDir)
     {
+        if (string.IsNullOrWhiteSpace(protonDir)) return false;
         var serverIdentity = LinuxProcess.ExeIdentity(pid);
         if (serverIdentity is null) return false;
-        if (protonDir is not null)
+        foreach (var candidate in ProtonWineserverCandidates(protonDir))
         {
-            var expected = LinuxProcess.FileIdentity(ProtonWineserverPath(protonDir));
-            return expected == serverIdentity;
+            var expected = LinuxProcess.FileIdentity(candidate);
+            if (expected is not null && expected == serverIdentity) return true;
         }
-        // Without an expected runner, only require the server to exist as a same-user process.
-        return true;
+        return false;
     }
 
     static string ProtonDirFromEnv((string WinePrefix, string SteamCompatData, string SteamAppId) env)
     {
         // The concrete runner comes from the prefix's config_info line 2, not from a moving `latest` token.
-        var config = Path.Combine(env.SteamCompatData.Length > 0 ? env.SteamCompatData : env.WinePrefix, "config_info");
-        try
-        {
-            var lines = File.ReadAllLines(config);
-            if (lines.Length >= 2 && lines[1] is { Length: > 0 } fonts)
-            {
-                // …/{files,dist}/share/fonts/ -> proton root
-                var idx = fonts.IndexOf("/share/fonts/", StringComparison.Ordinal);
-                if (idx > 0)
-                {
-                    var root = fonts[..idx];
-                    var slash = root.LastIndexOf('/');
-                    return slash > 0 ? root[..slash] : root;
-                }
-            }
-        }
-        catch { }
-        return "";
+        var root = env.SteamCompatData.Length > 0 ? env.SteamCompatData : env.WinePrefix;
+        return PrefixPreparer.ProtonDirFromConfigInfo(root) ?? "";
     }
 
-    /// <summary>Whether any process claiming this prefix maps one of the selected executables exactly.</summary>
-    static bool PrefixRunsAnyExe(string claimedPrefix, string[] localExes)
+    /// <summary>Whether any process claiming this prefix (by device/inode) maps one of the selected executables exactly.</summary>
+    static bool PrefixRunsAnyExe((long Dev, long Ino) prefixIdentity, string[] localExes)
     {
         var canonicals = localExes
             .Where(e => !string.IsNullOrWhiteSpace(e))
@@ -188,14 +186,14 @@ public static class RunningTargetResolver
             .ToHashSet(StringComparer.Ordinal);
         foreach (var (otherPid, _) in LinuxProcess.ListProcesses())
         {
-            if (!ProcessClaimsPrefix(otherPid, claimedPrefix)) continue;
+            if (!ProcessClaimsPrefix(otherPid, prefixIdentity)) continue;
             foreach (var exe in canonicals)
                 if (LinuxProcess.MapsExecutable(otherPid, exe)) return true;
         }
         return false;
     }
 
-    static bool ProcessClaimsPrefix(int pid, string claimedPrefix)
+    static bool ProcessClaimsPrefix(int pid, (long Dev, long Ino) prefixIdentity)
     {
         var env = LinuxProcess.ReadWineEnv(pid);
         if (env is null) return false;
@@ -203,22 +201,16 @@ public static class RunningTargetResolver
         var claimed = compat.Length > 0
             ? LinuxProcess.Canonical(Path.Combine(compat, "pfx"))
             : LinuxProcess.Canonical(winePrefix);
-        return claimed == claimedPrefix;
+        return claimed is not null && LinuxProcess.FileIdentity(claimed) == prefixIdentity;
     }
+
     /// <summary>Whether any process claiming the prefix of this wineserver maps an .exe from the
     /// game's install directory (game processes are the server's clients, not the server itself).</summary>
-    static bool PrefixRunsGameExe(int pid, string installDir)
+    static bool PrefixRunsGameExe((long Dev, long Ino) prefixIdentity, string installDir)
     {
-        var env = LinuxProcess.ReadWineEnv(pid);
-        if (env is null) return false;
-        var (winePrefix, compat, _) = env.Value;
-        var claimed = compat.Length > 0
-            ? LinuxProcess.Canonical(Path.Combine(compat, "pfx"))
-            : LinuxProcess.Canonical(winePrefix);
-        if (claimed == null) return false;
         foreach (var (otherPid, _) in LinuxProcess.ListProcesses())
         {
-            if (!ProcessClaimsPrefix(otherPid, claimed)) continue;
+            if (!ProcessClaimsPrefix(otherPid, prefixIdentity)) continue;
             if (LinuxProcess.MapsExecutableUnder(otherPid, installDir)) return true;
         }
         return false;

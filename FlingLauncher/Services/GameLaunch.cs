@@ -90,27 +90,31 @@ public static class GameLaunch
     };
 
     /// <summary>Delegated Faugus launch: faugus-launcher --game <validated id>.</summary>
-    public static ProcessSpec FaugusOpenCommand(string faugusGameId) => new()
+    public static ProcessSpec FaugusOpenCommand(string faugusGameId)
     {
-        Executable = "faugus-launcher",
-        Arguments = ["--game", faugusGameId],
-    };
+        if (!FaugusImport.IsValidGameId(faugusGameId))
+            throw new ArgumentException($"Invalid Faugus gameid '{faugusGameId}'.", nameof(faugusGameId));
+        return new ProcessSpec
+        {
+            Executable = "faugus-launcher",
+            Arguments = ["--game", faugusGameId],
+        };
+    }
 }
 
 /// <summary>Launches and reaps child processes, keeping a bounded log tail. Distinguishes started vs
 /// exited; never claims the game was detected from a spawn alone.</summary>
 public sealed class ProcessHost
 {
-    const int TailLimit = 200;
+    public sealed record RunningChild(System.Diagnostics.Process Process, StringBuilder Log, string Role = "Process");
 
-    public sealed record RunningChild(System.Diagnostics.Process Process, StringBuilder Log);
-
+    readonly object _gate = new();
     public List<RunningChild> Children { get; } = [];
 
     public event Action<RunningChild>? Started;
     public event Action<RunningChild, int>? Exited;
 
-    public RunningChild Start(ProcessSpec spec, params (string Key, string Value)[] extraEnv)
+    public RunningChild Start(ProcessSpec spec, string role = "Process", params (string Key, string Value)[] extraEnv)
     {
         var psi = spec.ToStartInfo(extraEnv: extraEnv);
         psi.RedirectStandardOutput = true;
@@ -118,8 +122,8 @@ public sealed class ProcessHost
         var log = new StringBuilder();
         var process = System.Diagnostics.Process.Start(psi)
             ?? throw new InvalidOperationException($"Could not start '{spec.Executable}'.");
-        var child = new RunningChild(process, log);
-        Children.Add(child);
+        var child = new RunningChild(process, log, role);
+        lock (_gate) Children.Add(child);
         void Append(string text)
         {
             lock (log)
@@ -138,7 +142,14 @@ public sealed class ProcessHost
         process.ErrorDataReceived += (_, e) => { if (e.Data is not null) Append(e.Data); };
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
-        process.Exited += (_, _) => Exited?.Invoke(child, process.ExitCode);
+        process.Exited += (_, _) =>
+        {
+            int code;
+            try { code = process.ExitCode; } catch { code = -1; }
+            lock (_gate) Children.Remove(child);
+            try { Exited?.Invoke(child, code); }
+            finally { try { process.Dispose(); } catch { } }
+        };
         process.EnableRaisingEvents = true;
         Started?.Invoke(child);
         return child;

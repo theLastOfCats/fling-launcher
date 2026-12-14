@@ -1,0 +1,54 @@
+# FLiNG Launcher
+
+Independent Linux desktop workbench for finding, verifying, and running FLiNG standalone trainers alongside offline single-player games in Wine/Proton prefixes. Not affiliated with FLiNG or LaLa.
+
+## Features
+
+- **Mixed library discovery:** installed Steam games (`libraryfolders.vdf` + `appmanifest_*.acf`), Faugus Launcher entries (`games.json`), and manually registered local `.exe` games with file/folder pickers and installed Proton discovery.
+- **4-step guided flow:** `1. Trainer` → `2. Prefix` → `3. Game` → `4. Run trainer` with clickable step switching, automatic next-step selection, and live running-game detection.
+- **Verified FLiNG downloads:** searches `flingtrainer.com`'s public A–Z catalogue and file-list endpoint with strict origin, redirect, size, ZIP-entry (no encryption/traversal/symlinks, single `.exe`), PE-header, and SHA-256 verification before atomic caching.
+- **Protected prefix setup:** reads `system.reg` for .NET 4.8 (`Release >= 528040`) and VC++ 2022 (`Minor >= 30`, x64 + x86), backs up existing prefixes (`pre-setup-*` via `cp -a --reflink=auto`), installs only missing verbs (`vcrun2022`, `dotnet48`) via `protontricks` (Steam) or `umu-run winetricks` (local/Faugus), restores the effective Windows version, and verifies after wineserver exit.
+- **Strict session targeting:** joins a trainer only to a same-user `wineserver` matching the canonical prefix device/inode, runner executable identity, client-process game `.exe` mapping, and (for Steam) AppID and wineserver socket — rechecked under an advisory prefix lock after explicit user confirmation.
+- **Dark & Light themes:** persisted theme toggle, keyboard navigation (`Ctrl+F`, `Enter`, `Esc`), and game hiding/restoring.
+
+## Requirements
+
+- Linux x86_64 with X11 (or XWayland on Wayland)
+- [.NET 10 SDK](https://dotnet.microsoft.com/) (for building from source)
+- For Steam prefix preparation: `protontricks` (distro package or Flatpak `com.github.Matoking.protontricks`), `winetricks`, `cabextract`
+- For local / Faugus launch and prefix preparation: `umu-run` and `winetricks`
+
+## Build, Run, and Test
+
+```bash
+# Run tests (offline, headless Avalonia — 195 tests)
+dotnet test
+
+# Run the desktop app
+dotnet run --project FlingLauncher
+
+# Release build
+dotnet build -c Release
+
+# NativeAOT Linux x86_64 binary (requires clang/ld; outputs to FlingLauncher/bin/Release/net10.0/linux-x64/publish/)
+dotnet publish FlingLauncher/FlingLauncher.csproj -c Release -r linux-x64
+```
+
+### Wayland / XWayland note
+
+Avalonia Desktop on Linux connects via X11/XWayland. If launching from a subshell or `tmux` fails with `Authorization required` / `XOpenDisplay failed`, pass the active `XAUTHORITY` from `$XDG_RUNTIME_DIR`:
+
+```bash
+XAUTHORITY=$(ls -t "$XDG_RUNTIME_DIR"/*auth* 2>/dev/null | head -n1) dotnet run --project FlingLauncher
+```
+
+## File Locations (XDG)
+
+- Library & theme config: `$XDG_CONFIG_HOME/fling-launcher/{library.json,theme}`
+- Cached trainers & app-owned prefixes: `$XDG_DATA_HOME/fling-launcher/{trainers,prefixes}`
+- Advisory prefix locks: `$XDG_STATE_HOME/fling-launcher/`
+- Prefix backups: `<compatdata>/.fling-launcher-backups/` (Steam) or `<prefix-parent>/.fling-launcher-backups/` (external local / Faugus)
+
+## Scope
+
+Offline single-player games only. FLiNG Launcher never modifies or bypasses anti-cheat or DRM, never runs trainers automatically on download, and reminds users that Proton is not a security sandbox before every trainer launch.

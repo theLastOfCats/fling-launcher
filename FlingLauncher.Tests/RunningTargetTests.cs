@@ -120,4 +120,20 @@ public class RunningTargetTests : IDisposable
         var target = RunningTargetResolver.ResolveLocal(game, Profile());
         Assert.Equal(101, target.WineserverPid);
     }
+
+    [Fact]
+    public void Client_with_trailing_slash_or_symlinked_prefix_still_resolves()
+    {
+        var link = Path.Combine(Path.GetDirectoryName(_prefix)!, "pfx-link");
+        Directory.CreateSymbolicLink(link, _prefix);
+        LinuxProcess.FakeProcesses =
+        [
+            new FakeProcEntry(101, "wineserver", _prefix + "/", "", "", []),
+            new FakeProcEntry(102, "game.exe", link + "/", "", "", [_gameExe]),
+        ];
+
+        var target = RunningTargetResolver.ResolveLocal(Game(), Profile());
+        Assert.Equal(101, target.WineserverPid);
+        Assert.Equal(_prefix, target.PrefixCanonical);
+    }
 }

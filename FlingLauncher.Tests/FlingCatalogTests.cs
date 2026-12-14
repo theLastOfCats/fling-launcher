@@ -164,4 +164,12 @@ public class FlingCatalogTests
         Assert.Equal("sid meier s civilization vi", FlingCatalog.SearchKey("  Sid   Meier's\tCivilization\u00a0VI  "));
         Assert.Equal("", FlingCatalog.SearchKey("   "));
     }
+
+    [Fact]
+    public void Search_key_strips_trademark_symbols_and_preserves_non_latin_letters()
+    {
+        Assert.Equal("doom eternal", FlingCatalog.SearchKey("DOOM® Eternal™"));
+        Assert.Equal("stray", FlingCatalog.SearchKey("Stray™"));
+        Assert.Equal("黒神話 悟空", FlingCatalog.SearchKey("黒神話：悟空"));
+    }
 }

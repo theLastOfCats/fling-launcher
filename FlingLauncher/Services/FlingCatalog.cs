@@ -90,11 +90,18 @@ public static class FlingCatalog
         return sb.ToString();
     }
 
-    /// <summary>Search key: NFKC, Unicode lowercase, punctuators/spaces collapsed to single spaces,
-    /// and only a trailing ' trainer' stripped from titles.</summary>
+    /// <summary>Search key: strips trademark/copyright symbols before NFKC, Unicode lowercase,
+    /// punctuators/spaces collapsed to single spaces (preserving non-Latin letters), and only a
+    /// trailing ' trainer' stripped from titles.</summary>
     public static string SearchKey(string text)
     {
-        var nfkc = text.Normalize(NormalizationForm.FormKC).ToLowerInvariant();
+        // Strip symbols like ™/®/© before NFKC so ™ does not expand to "tm".
+        var pre = new StringBuilder(text.Length);
+        foreach (var ch in text)
+        {
+            pre.Append(CharUnicodeInfo.GetUnicodeCategory(ch) == UnicodeCategory.OtherSymbol ? ' ' : ch);
+        }
+        var nfkc = pre.ToString().Normalize(NormalizationForm.FormKC).ToLowerInvariant();
         var sb = new StringBuilder(nfkc.Length);
         foreach (var ch in nfkc)
         {
@@ -104,7 +111,7 @@ public static class FlingCatalog
                 or UnicodeCategory.DashPunctuation or UnicodeCategory.OpenPunctuation
                 or UnicodeCategory.ClosePunctuation or UnicodeCategory.InitialQuotePunctuation
                 or UnicodeCategory.FinalQuotePunctuation or UnicodeCategory.OtherPunctuation
-                or UnicodeCategory.MathSymbol or UnicodeCategory.OtherLetter))
+                or UnicodeCategory.MathSymbol or UnicodeCategory.OtherSymbol))
                 sb.Append(ch);
             else sb.Append(' ');
         }

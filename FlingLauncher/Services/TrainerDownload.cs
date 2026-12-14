@@ -1,5 +1,4 @@
 using System.IO.Compression;
-using System.IO.Hashing;
 using System.Net;
 using System.Net.Http;
 using System.Runtime.InteropServices;
@@ -209,14 +208,15 @@ public static class TrainerDownload
                 error = "trainer.exe is a symlink; refusing to run it.";
                 return false;
             }
-            var parsed = JsonSerializer.Deserialize<ReleaseRecord>(File.ReadAllText(json));
+            var parsed = JsonSerializer.Deserialize(File.ReadAllText(json), FlingJsonContext.Default.ReleaseRecord);
             if (parsed is null || parsed.GameKey != gameKey)
             {
                 error = "Cached trainer record does not belong to this game.";
                 return false;
             }
             if (!Uri.TryCreate(parsed.DownloadUrl, UriKind.Absolute, out var downloadUrl)
-                || !Uri.TryCreate(parsed.PageUrl, UriKind.Absolute, out var pageUrl))
+                || !TryAcceptArchiveUrl(downloadUrl, out _)
+                || !FlingCatalog.TryAcceptTrainerUrl(parsed.PageUrl, out var pageUrl, out _))
             {
                 error = "Cached trainer record has invalid URLs.";
                 return false;
@@ -240,7 +240,7 @@ public static class TrainerDownload
                 return false;
             }
             record = parsed;
-            release = new Release { Label = parsed.Label, PageUrl = pageUrl, DownloadUrl = downloadUrl };
+            release = new Release { Label = parsed.Label, PageUrl = pageUrl!, DownloadUrl = downloadUrl };
             return true;
         }
         catch (Exception e)
@@ -250,7 +250,7 @@ public static class TrainerDownload
         }
     }
 
-    /// <summary>A completed download: trainer.exe + release.json with matching hashes.</summary>
+    /// <summary>A completed download: regular trainer.exe + release.json with matching hashes.</summary>
     public static bool IsCachedComplete(string trainerDir)
     {
         try
@@ -258,7 +258,8 @@ public static class TrainerDownload
             var exe = Path.Combine(trainerDir, "trainer.exe");
             var json = Path.Combine(trainerDir, "release.json");
             if (!File.Exists(exe) || !File.Exists(json)) return false;
-            var record = JsonSerializer.Deserialize<ReleaseRecord>(File.ReadAllText(json));
+            if (new FileInfo(exe).LinkTarget is not null) return false;
+            var record = JsonSerializer.Deserialize(File.ReadAllText(json), FlingJsonContext.Default.ReleaseRecord);
             if (record?.Sha256 is not { Length: 64 }) return false;
             using var stream = File.Open(exe, FileMode.Open, FileAccess.Read, FileShare.Read);
             if (!stream.CanRead) return false;
@@ -270,6 +271,62 @@ public static class TrainerDownload
             return false;
         }
     }
+
+    /// <summary>Fetches a UTF-8 text endpoint (catalogue HTML or file-list) with the strict
+    /// redirect policy and bounded streaming cap. Never buffers unbounded responses.</summary>
+    public static async Task<string> FetchTextBoundedAsync(HttpClient client, Uri url, long maxBytes,
+        Func<Uri, bool> allowRedirect, CancellationToken cancellation = default)
+    {
+        var current = url;
+        for (var hop = 0; hop <= MaxRedirects; hop++)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, current);
+            request.Headers.UserAgent.ParseAdd(UserAgent);
+            HttpResponseMessage response;
+            try
+            {
+                response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !cancellation.IsCancellationRequested)
+            {
+                throw new DownloadException($"Request failed: {e.Message}");
+            }
+            using (response)
+            {
+                if ((int)response.StatusCode is >= 300 and < 400)
+                {
+                    var location = response.Headers.Location
+                        ?? throw new DownloadException($"Redirect {hop + 1} without a Location header.");
+                    if (hop == MaxRedirects)
+                        throw new DownloadException($"Too many redirects (more than {MaxRedirects}).");
+                    current = ResolveRedirect(current, location);
+                    if (!allowRedirect(current))
+                        throw new DownloadException($"Redirected to an unexpected URL: {current}.");
+                    continue;
+                }
+                if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                    or HttpStatusCode.TooManyRequests)
+                    throw new DownloadException($"Site refused the request: HTTP {(int)response.StatusCode} {response.StatusCode}.");
+                if (!response.IsSuccessStatusCode)
+                    throw new DownloadException($"Request failed: HTTP {(int)response.StatusCode} {response.StatusCode}.");
+                var length = response.Content.Headers.ContentLength;
+                if (length is > 0 && length.Value > maxBytes)
+                    throw new DownloadException($"Response too large: {length.Value:N0} bytes (cap {maxBytes:N0}).");
+                await using var content = await response.Content.ReadAsStreamAsync(cancellation).ConfigureAwait(false);
+                using var mem = new MemoryStream();
+                await ZipValidation.StreamBoundedAsync(content, mem, maxBytes, cancellation).ConfigureAwait(false);
+                return Encoding.UTF8.GetString(mem.GetBuffer(), 0, (int)mem.Length);
+            }
+        }
+        throw new DownloadException("Unreachable redirect state.");
+    }
+
+    public static bool IsSameFlingOrigin(Uri uri) =>
+        uri.Scheme == "https"
+        && uri.Host.Equals(Host, StringComparison.OrdinalIgnoreCase)
+        && uri.Port == 443
+        && uri.UserInfo.Length == 0;
 
     /// <summary>Downloads, validates and publishes a trainer into its game-scoped directory. Stages in a
     /// private temp dir under the same parent and atomically renames after verification. Any failure
@@ -297,7 +354,7 @@ public static class TrainerDownload
                 Sha256 = sha,
             };
             await File.WriteAllTextAsync(Path.Combine(staging, "release.json"),
-                JsonSerializer.Serialize(record, new JsonSerializerOptions { WriteIndented = true }), cancellation)
+                JsonSerializer.Serialize(record, FlingJsonContext.Default.ReleaseRecord), cancellation)
                 .ConfigureAwait(false);
             if (Directory.Exists(target)) Directory.Delete(target, recursive: true);
             Directory.Move(staging, target);
@@ -397,36 +454,49 @@ public static class TrainerDownload
         /// Returns the archive's single .exe entry name.</summary>
         public static string ValidateExecutableZip(string zipPath)
         {
-            using var archive = new ZipArchive(File.OpenRead(zipPath), ZipArchiveMode.Read);
-            var entries = archive.Entries;
-            if (entries.Count == 0) throw new DownloadException("ZIP holds no entries.");
-            if (entries.Count > MaxZipEntries)
-                throw new DownloadException($"ZIP holds {entries.Count} entries (cap {MaxZipEntries}).");
-            string? exeEntry = null;
-            foreach (var entry in entries)
+            ZipArchive archive;
+            try
             {
-                var name = entry.FullName;
-                if (name.Contains('\\'))
-                    throw new DownloadException($"ZIP entry uses backslash in name: '{name}'.");
-                if (name.Contains("..", StringComparison.Ordinal) && NameEscapes(name))
-                    throw new DownloadException($"ZIP entry escapes the archive root: '{name}'.");
-                if (Path.IsPathRooted(name))
-                    throw new DownloadException($"ZIP entry is rooted: '{name}'.");
-                // Unix mode bits live in the high 16 bits; mask S_IFMT (0xF000). Regular file is
-                // 0x8000, symlink 0xA000, and 0 means no mode was stored (accepted). The arithmetic
-                // >> sign-extends negative high words, but 0xF000 masking is unaffected.
-                var fmt = (uint)(entry.ExternalAttributes >> 16) & 0xF000u;
-                if (fmt != 0 && fmt != 0x8000u)
-                    throw new DownloadException($"ZIP entry is not a regular file: '{name}'.");
-                if (entry.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (exeEntry != null)
-                        throw new DownloadException($"ZIP holds several .exe entries: '{exeEntry}' and '{name}'.");
-                    exeEntry = entry.FullName;
-                }
+                archive = new ZipArchive(File.OpenRead(zipPath), ZipArchiveMode.Read);
             }
-            if (exeEntry is null) throw new DownloadException("ZIP holds no .exe entry.");
-            return exeEntry;
+            catch (InvalidDataException e)
+            {
+                throw new DownloadException($"Downloaded file is not a valid ZIP archive: {e.Message}");
+            }
+            using (archive)
+            {
+                var entries = archive.Entries;
+                if (entries.Count == 0) throw new DownloadException("ZIP holds no entries.");
+                if (entries.Count > MaxZipEntries)
+                    throw new DownloadException($"ZIP holds {entries.Count} entries (cap {MaxZipEntries}).");
+                string? exeEntry = null;
+                foreach (var entry in entries)
+                {
+                    var name = entry.FullName;
+                    if (entry.IsEncrypted)
+                        throw new DownloadException($"ZIP entry is encrypted: '{name}'.");
+                    if (name.Contains('\\'))
+                        throw new DownloadException($"ZIP entry uses backslash in name: '{name}'.");
+                    if (name.Contains("..", StringComparison.Ordinal) && NameEscapes(name))
+                        throw new DownloadException($"ZIP entry escapes the archive root: '{name}'.");
+                    if (Path.IsPathRooted(name))
+                        throw new DownloadException($"ZIP entry is rooted: '{name}'.");
+                    // Unix mode bits live in the high 16 bits; mask S_IFMT (0xF000). Regular file is
+                    // 0x8000, directory 0x4000, symlink 0xA000, and 0 means no mode was stored (accepted).
+                    var fmt = (uint)(entry.ExternalAttributes >> 16) & 0xF000u;
+                    var isEmptyDir = fmt == 0x4000u && name.EndsWith('/') && entry.Length == 0;
+                    if (fmt != 0 && fmt != 0x8000u && !isEmptyDir)
+                        throw new DownloadException($"ZIP entry is not a regular file: '{name}'.");
+                    if (entry.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (exeEntry != null)
+                            throw new DownloadException($"ZIP holds several .exe entries: '{exeEntry}' and '{name}'.");
+                        exeEntry = entry.FullName;
+                    }
+                }
+                if (exeEntry is null) throw new DownloadException("ZIP holds no .exe entry.");
+                return exeEntry;
+            }
         }
 
         static bool NameEscapes(string name)
@@ -441,25 +511,32 @@ public static class TrainerDownload
         public static void ExtractSingleExecutable(string zipPath, string destPath)
         {
             var exeEntryName = ValidateExecutableZip(zipPath);
-            using var archive = new ZipArchive(File.OpenRead(zipPath), ZipArchiveMode.Read);
-            var entry = archive.GetEntry(exeEntryName)
-                ?? throw new DownloadException("Trainer EXE vanished from the archive.");
-            if (entry.Length > MaxPayloadBytes)
-                throw new DownloadException($"Trainer EXE too large: {entry.Length:N0} bytes.");
-            using (var src = entry.Open())
-            using (var dst = File.Create(destPath))
+            try
             {
-                // Copy to EOF: the ZipArchive deflate reader throws InvalidDataException on CRC mismatch.
-                var buffer = new byte[81920];
-                long total = 0;
-                int read;
-                while ((read = src.Read(buffer, 0, buffer.Length)) > 0)
+                using var archive = new ZipArchive(File.OpenRead(zipPath), ZipArchiveMode.Read);
+                var entry = archive.GetEntry(exeEntryName)
+                    ?? throw new DownloadException("Trainer EXE vanished from the archive.");
+                if (entry.Length > MaxPayloadBytes)
+                    throw new DownloadException($"Trainer EXE too large: {entry.Length:N0} bytes.");
+                using (var src = entry.Open())
+                using (var dst = File.Create(destPath))
                 {
-                    total += read;
-                    if (total > MaxPayloadBytes)
-                        throw new DownloadException($"Trainer EXE exceeds the {MaxPayloadBytes:N0}-byte cap.");
-                    dst.Write(buffer, 0, read);
+                    // Copy to EOF: the ZipArchive deflate reader throws InvalidDataException on CRC mismatch.
+                    var buffer = new byte[81920];
+                    long total = 0;
+                    int read;
+                    while ((read = src.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        total += read;
+                        if (total > MaxPayloadBytes)
+                            throw new DownloadException($"Trainer EXE exceeds the {MaxPayloadBytes:N0}-byte cap.");
+                        dst.Write(buffer, 0, read);
+                    }
                 }
+            }
+            catch (InvalidDataException e)
+            {
+                throw new DownloadException($"ZIP archive failed integrity check: {e.Message}");
             }
             ValidatePeFile(destPath);
         }
@@ -477,7 +554,7 @@ public static class TrainerDownload
             if (header[0] != (byte)'M' || header[1] != (byte)'Z')
                 throw new DownloadException("Trainer EXE lacks the MZ DOS signature.");
             var peOffset = MemoryMarshal.Read<int>(header.AsSpan(0x3C, 4));
-            if (peOffset < 0 || peOffset > readTotal - 4) throw new DownloadException("Trainer EXE has an out-of-range PE offset.");
+            if (peOffset < 0 || peOffset > readTotal - 24) throw new DownloadException("Trainer EXE has an out-of-range PE offset.");
             if (header[peOffset] != (byte)'P' || header[peOffset + 1] != (byte)'E'
                 || header[peOffset + 2] != 0 || header[peOffset + 3] != 0)
                 throw new DownloadException("Trainer EXE lacks the PE\\0\\0 signature.");

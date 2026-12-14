@@ -27,10 +27,11 @@ public sealed record FaugusRow
             _ => false,
         };
 
-    /// <summary>A row is importable when it names a game, points at a Windows EXE and doesn't disable UMU.</summary>
+    /// <summary>A row is importable when it has a safe gameid, names a game, points at a Windows EXE and doesn't disable UMU.</summary>
     [JsonIgnore]
     public bool Importable =>
         !string.IsNullOrWhiteSpace(GameId)
+        && FaugusImport.IsValidGameId(GameId!)
         && !string.IsNullOrWhiteSpace(Title)
         && !string.IsNullOrWhiteSpace(Path)
         && Path!.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
@@ -73,20 +74,29 @@ public static class FaugusImport
         List<FaugusRow>? rows;
         try
         {
-            rows = JsonSerializer.Deserialize<List<FaugusRow>>(text);
+            rows = JsonSerializer.Deserialize(text, FlingJsonContext.Default.ListFaugusRow);
         }
         catch (JsonException e)
         {
             return new FaugusScan { Warnings = [$"Could not parse {file}: {e.Message}"] };
         }
         if (rows is null) return new FaugusScan { Warnings = [$"{file} holds no game array."] };
-        var scan = new FaugusScan { Rows = rows };
+        var deduped = new List<FaugusRow>(rows.Count);
+        var scan = new FaugusScan { Rows = deduped };
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
-            if (string.IsNullOrWhiteSpace(row.GameId)) continue;
+            if (string.IsNullOrWhiteSpace(row.GameId))
+            {
+                deduped.Add(row);
+                continue;
+            }
             if (!seen.Add(row.GameId))
+            {
                 scan.Warnings.Add($"Duplicate Faugus gameid '{row.GameId}'; later rows ignored.");
+                continue;
+            }
+            deduped.Add(row);
         }
         return scan;
     }
