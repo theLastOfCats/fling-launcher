@@ -190,7 +190,7 @@ public static class RunningTargetResolver
         {
             if (!ProcessClaimsPrefix(otherPid, claimedPrefix)) continue;
             foreach (var exe in canonicals)
-                if (LinuxProcess.MapsExecutableUnder(otherPid, exe)) return true;
+                if (LinuxProcess.MapsExecutable(otherPid, exe)) return true;
         }
         return false;
     }

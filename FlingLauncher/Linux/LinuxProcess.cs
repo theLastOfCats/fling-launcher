@@ -199,27 +199,59 @@ public static unsafe class LinuxProcess
         }
     }
 
-    /// <summary>Whether /proc/&lt;pid&gt;/maps maps a Windows EXE exactly equal to `directory` (canonical path match).</summary>
+    /// <summary>Whether /proc/&lt;pid&gt;/maps maps a Windows EXE from inside `directory` (canonical path under it).</summary>
     public static bool MapsExecutableUnder(int pid, string directory)
+    {
+        var canonical = CanonicalDirectory(directory);
+        return MapsExe(pid, path =>
+        {
+            var full = Path.GetFullPath(path);
+            return full.StartsWith(canonical + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+        });
+    }
+
+    /// <summary>Whether /proc/&lt;pid&gt;/maps maps a Windows EXE at exactly `exePath` (canonical path match).</summary>
+    public static bool MapsExecutable(int pid, string exePath)
+    {
+        var canonical = Path.GetFullPath(exePath);
+        return MapsExe(pid, path => Path.GetFullPath(path).Equals(canonical, StringComparison.Ordinal));
+    }
+
+    static string CanonicalDirectory(string directory)
+    {
+        var full = Path.GetFullPath(directory);
+        return full.Length > 1 ? full.TrimEnd(Path.DirectorySeparatorChar) : full;
+    }
+
+    /// <summary>Pathname field of a /proc/&lt;pid&gt;/maps line (fields are space-separated; the
+    /// pathname itself may contain spaces). Null when the line has no pathname.</summary>
+    internal static string? MapsPathName(string line)
+    {
+        var idx = 0;
+        for (var field = 0; field < 5; field++)
+        {
+            while (idx < line.Length && !char.IsWhiteSpace(line[idx])) idx++;
+            if (idx >= line.Length) return null;
+            while (idx < line.Length && char.IsWhiteSpace(line[idx])) idx++;
+        }
+        return idx < line.Length ? line[idx..].TrimEnd() : null;
+    }
+
+    static bool MapsExe(int pid, Func<string, bool> predicate)
     {
         if (FakeProcesses is { } fakes && fakes.FirstOrDefault(f => f.Pid == pid) is { } fake)
         {
-            var canonical = Path.GetFullPath(directory);
             return fake.ExeMappings.Any(m =>
-                m.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
-                && Path.GetFullPath(m).Equals(canonical, StringComparison.Ordinal));
+                m.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && predicate(m));
         }
         try
         {
-            var canonical = Path.GetFullPath(directory);
             foreach (var line in File.ReadLines($"/proc/{pid}/maps"))
             {
-                var tabIndex = line.IndexOf('\t');
-                if (tabIndex < 0) continue;
-                var path = line[(tabIndex + 1)..].Trim();
-                if (path.Length == 0 || !path.StartsWith('/')) continue;
+                var path = MapsPathName(line);
+                if (path is null || path.Length == 0 || !path.StartsWith('/')) continue;
                 if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
-                if (Path.GetFullPath(path).Equals(canonical, StringComparison.Ordinal)) return true;
+                if (predicate(path)) return true;
             }
         }
         catch { }

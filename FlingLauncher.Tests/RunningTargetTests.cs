@@ -84,6 +84,28 @@ public class RunningTargetTests : IDisposable
     }
 
     [Fact]
+    public void MapsExecutableUnder_matches_exe_inside_directory_and_exact_match_is_separate()
+    {
+        var gameDir = Path.GetDirectoryName(_gameExe)!;
+        LinuxProcess.FakeProcesses =
+        [
+            new FakeProcEntry(201, "game.exe", "", "", "", [_gameExe]),
+        ];
+        Assert.True(LinuxProcess.MapsExecutableUnder(201, gameDir));
+        Assert.False(LinuxProcess.MapsExecutableUnder(201, _prefix));
+        Assert.True(LinuxProcess.MapsExecutable(201, _gameExe));
+        Assert.False(LinuxProcess.MapsExecutable(201, Path.Combine(gameDir, "other.exe")));
+    }
+
+    [Fact]
+    public void MapsPathName_parses_space_separated_fields_and_path_with_spaces()
+    {
+        const string line =
+            "140000000-140001000 r--p 00000000 00:30 2651117                          /home/u/My Game/Game.exe\n";
+        Assert.Equal("/home/u/My Game/Game.exe", LinuxProcess.MapsPathName(line));
+    }
+
+    [Fact]
     public void Running_exe_alias_matches_when_set()
     {
         var alias = Path.Combine(Path.GetDirectoryName(_prefix)!, "launcher.exe");
