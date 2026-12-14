@@ -196,17 +196,18 @@ public static class PrefixPreparer
     static string Tail(string text, int limit = 1200) =>
         text.Length <= limit ? text : text[^limit..];
 
-    /// <summary>Effective Windows version from `winecfg /v`: exactly one nonempty line, a whitelisted
-    /// token after trimming CR/outer whitespace. Anything else fails before installing.</summary>
+    /// <summary>Effective Windows version from `winecfg /v`: the last nonempty output line must be a
+    /// whitelisted token after trimming CR/outer whitespace. Wine/Proton warnings may precede it; an
+    /// unrecognized last line fails before installing.</summary>
     public static string ParseWindowsVersionOutput(string output)
     {
-        var lines = output.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+        var lines = output.Split('\n')
             .Select(l => l.Trim())
             .Where(l => l.Length > 0)
             .ToList();
-        if (lines.Count != 1)
+        if (lines.Count == 0)
             throw new PrepareException($"Could not read the effective Windows version (output: '{Tail(output, 120)}').");
-        return ValidateVersionToken(lines[0]);
+        return ValidateVersionToken(lines[^1]);
     }
 
     /// <summary>App-owned local profile setup: initialize if missing, then install only the missing
@@ -381,19 +382,19 @@ public static class PrefixPreparer
             Directory.Move(stage, backupTarget);
             if (IsPrefixInUse(pfx))
                 return new PrepareOutcome(false,
-                    $"A wineserver appeared during backup; nothing was installed. Backup: {backupTarget}", backupTarget);
+                    "A wineserver appeared during backup; nothing was installed.", backupTarget);
 
             progress?.Invoke("Reading effective Windows version…");
             var (vqrc, vqout) = await runner.RunAsync(Scoped(ProtontricksWinecfg(game.AppId, query: true)), ct)
                 .ConfigureAwait(false);
             if (vqrc != 0)
                 return new PrepareOutcome(false,
-                    $"Could not read effective Windows version (exit {vqrc}): {Tail(vqout)}. Backup: {backupTarget}", backupTarget);
+                    $"Could not read effective Windows version (exit {vqrc}): {Tail(vqout)}", backupTarget);
             string version;
             try { version = ParseWindowsVersionOutput(vqout); }
             catch (PrepareException e)
             {
-                return new PrepareOutcome(false, $"{e.Message} Backup: {backupTarget}", backupTarget);
+                return new PrepareOutcome(false, e.Message, backupTarget);
             }
 
             progress?.Invoke($"Installing missing runtimes ({string.Join(", ", missing)}) via protontricks…");
@@ -404,17 +405,17 @@ public static class PrefixPreparer
                 .ConfigureAwait(false);
             if (wrc != 0)
                 return new PrepareOutcome(false,
-                    $"Installer failed (exit {wrc}){(rrc != 0 ? $"; restoring Windows version also failed (exit {rrc}): {Tail(rout)}" : "")}: {Tail(wout)}. Backup: {backupTarget}",
+                    $"Installer failed (exit {wrc}){(rrc != 0 ? $"; restoring Windows version also failed (exit {rrc}): {Tail(rout)}" : "")}: {Tail(wout)}",
                     backupTarget);
             if (rrc != 0)
                 return new PrepareOutcome(false,
-                    $"Installer succeeded but restoring Windows version '{version}' failed (exit {rrc}): {Tail(rout)}. Backup: {backupTarget}",
+                    $"Installer succeeded but restoring Windows version '{version}' failed (exit {rrc}): {Tail(rout)}",
                     backupTarget);
             progress?.Invoke("Verifying runtimes…");
             var after = ProtonRuntime.ReadRuntimeStatus(pfx);
             if (!after.Ready)
                 return new PrepareOutcome(false,
-                    $"Runtimes still missing after setup: {string.Join(", ", after.Missing)}. Backup: {backupTarget}",
+                    $"Runtimes still missing after setup: {string.Join(", ", after.Missing)}",
                     backupTarget);
             return new PrepareOutcome(true, "Prefix prepared: .NET 4.8 and VC++ 2022 ready.", backupTarget);
         }

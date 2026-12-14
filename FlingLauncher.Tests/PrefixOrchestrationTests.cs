@@ -260,7 +260,8 @@ public class PrefixOrchestrationTests : IDisposable
     [Theory]
     [InlineData("win10\n", "win10")]
     [InlineData(" win7\r\n", "win7")]
-    public void Parse_windows_version_accepts_a_single_known_token(string raw, string expected)
+    [InlineData("lease don't report bugs to winehq.org.\nWARNING: radv is not a conformant Vulkan implementation, testing use only.\nwin11\n", "win11")]
+    public void Parse_windows_version_accepts_known_last_line_ignoring_leading_warnings(string raw, string expected)
     {
         Assert.Equal(expected, PrefixPreparer.ParseWindowsVersionOutput(raw));
     }
