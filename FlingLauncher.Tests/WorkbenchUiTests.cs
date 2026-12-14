@@ -22,6 +22,14 @@ public class WorkbenchUiTests
         if (store is not null) Library.Save(store);
         var window = new MainWindow();
         window.Show();
+        var expected = store?.LocalGames.Count ?? 0;
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        do
+        {
+            Dispatcher.UIThread.RunJobs();
+            if (expected == 0 || window.Model.Rows.Count >= expected) break;
+            Thread.Sleep(15);
+        } while (DateTime.UtcNow < deadline);
         Dispatcher.UIThread.RunJobs();
         return window;
     }
