@@ -15,8 +15,9 @@
           <TextBlock Classes="muted" FontSize="12" Text="Trainer workbench for Steam and local games" />
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <Button x:Name="ThemeToggleButton" Classes="ghost" Content="Light theme" Click="OnToggleTheme" />
-          <Button x:Name="RefreshLibraryButton" Classes="ghost" Content="Refresh library" Click="OnRefreshLibrary" />
+          <Button x:Name="ThemeToggleButton" Content="Light theme" Click="OnToggleTheme"
+                  ToolTip.Tip="Switch between light and dark theme" />
+          <Button x:Name="RefreshLibraryButton" Content="Refresh library" Click="OnRefreshLibrary" />
           <Button x:Name="AddGameButton" Content="Add game" Click="OnAddGame" />
         </StackPanel>
       </Grid>
@@ -25,14 +26,12 @@
     <!-- Search toolbar: app-level row, not inside a game card -->
     <Border Grid.Row="1" Background="{DynamicResource ThemeSurfaceBrush}"
             BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="0,0,0,1" Padding="20,10">
-      <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-        <TextBlock Grid.Column="0" Classes="muted" FontSize="12" Text="Search FLiNG"
-                   VerticalAlignment="Center" Margin="0,0,12,0" />
-        <TextBox Grid.Column="1" x:Name="SearchBox" PlaceholderText="Search FLiNG trainers for the selected game…"
+      <Grid ColumnDefinitions="*,Auto,Auto">
+        <TextBox Grid.Column="0" x:Name="SearchBox" PlaceholderText="Search FLiNG trainers for the selected game…"
                  Text="{Binding SearchText, Mode=TwoWay}" />
-        <Button Grid.Column="2" x:Name="SearchButton" Content="Search FLiNG"
+        <Button Grid.Column="1" x:Name="SearchButton" Classes="primary" Content="Search FLiNG"
                 Click="OnSearch" Margin="8,0,0,0" />
-        <Button Grid.Column="3" x:Name="RefreshCatalogButton" Classes="ghost"
+        <Button Grid.Column="2" x:Name="RefreshCatalogButton"
                 Content="Refresh catalogue" Click="OnRefreshCatalog" Margin="8,0,0,0" />
       </Grid>
     </Border>
@@ -101,9 +100,9 @@
                         Click="OnPrimaryAction" Margin="0,0,8,8" />
                 <Button x:Name="StartButton" Content="Start game" Click="OnStartGame" Margin="0,0,8,8" />
                 <Button x:Name="PreparePrefixButton" Content="Prepare prefix" Click="OnPreparePrefix" Margin="0,0,8,8" />
-                <Button x:Name="ToggleHideButton" Classes="ghost" Content="Hide game"
+                <Button x:Name="ToggleHideButton" Content="Hide game"
                         Click="OnToggleHide" Margin="0,0,8,8" />
-                <Button x:Name="SecondaryActionButton" Classes="ghost" Content="Open FLiNG page"
+                <Button x:Name="SecondaryActionButton" Content="Open FLiNG page"
                         Click="OnOpenFlingPage" Margin="0,0,8,8" />
               </WrapPanel>
               <ProgressBar x:Name="WorkProgress" IsIndeterminate="True" IsVisible="False" Height="3" />
