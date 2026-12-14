@@ -17,6 +17,7 @@ public sealed class WorkbenchModel
 {
     public ObservableCollection<GameRow> Rows { get; } = [];
     public ObservableCollection<Release> Releases { get; } = [];
+    public ObservableCollection<TrainerDownload.DownloadedTrainer> Downloaded { get; } = [];
 
     public GameRow? Selected { get; private set; }
     public string SearchText { get; set; } = "";
@@ -63,9 +64,18 @@ public sealed class WorkbenchModel
             // Stale results from another game must not survive a selection change scoped by GameId.
             _requestGeneration++;
             Releases.Clear();
+            Downloaded.Clear();
             StatusLine = $"Selected {row.Name}.";
             StatusAttention = false;
         }
+    }
+
+    /// <summary>Applies the selected game's cached trainers; results for another game are dropped.</summary>
+    public void ApplyDownloaded(GameRow forRow, IReadOnlyList<TrainerDownload.DownloadedTrainer> downloads)
+    {
+        if (Selected?.Key != forRow.Key) return;
+        Downloaded.Clear();
+        foreach (var download in downloads) Downloaded.Add(download);
     }
 
     /// <summary>Applies search matches; a stale response (older generation) is dropped.</summary>

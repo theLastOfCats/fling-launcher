@@ -200,6 +200,30 @@ public class WorkbenchModelTests
     }
 
     [Fact]
+    public void Apply_downloaded_is_scoped_to_the_selected_game_and_cleared_on_select()
+    {
+        var model = new WorkbenchModel();
+        model.ApplyLibrary(Store(Local("Alpha"), Local("Beta")), null, new SteamScan());
+        var row = model.Selected!;
+        var release = Release("cached");
+        var record = new ReleaseRecord
+        {
+            Label = "cached", PageUrl = release.PageUrl.ToString(),
+            DownloadUrl = release.DownloadUrl.ToString(), GameKey = row.Key, Sha256 = new string('a', 64),
+        };
+        var download = new TrainerDownload.DownloadedTrainer("/tmp/cached", record, release);
+
+        model.ApplyDownloaded(row, [download]);
+        Assert.Single(model.Downloaded);
+
+        model.ApplyDownloaded(model.Rows[1], [download]);
+        Assert.Single(model.Downloaded);
+
+        model.Select(model.Rows[1]);
+        Assert.Empty(model.Downloaded);
+    }
+
+    [Fact]
     public void Selection_after_refresh_falls_back_to_the_first_row()
     {
         var model = new WorkbenchModel();

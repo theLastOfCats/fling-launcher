@@ -147,6 +147,270 @@ public static class PrefixPreparer
             throw new PrepareException($"Unrecognized Windows version '{raw}'; refusing to change anything.");
         return token;
     }
+
+    public sealed record PrepareOutcome(bool Ok, string Message, string? BackupPath = null);
+
+    const string FlatpakProtontricksId = "com.github.Matoking.protontricks";
+
+    public static bool ProtontricksOnPath
+    {
+        get
+        {
+            var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+            return path.Split(Path.PathSeparator)
+                .Any(dir => dir.Length > 0 && File.Exists(Path.Combine(dir, "protontricks")));
+        }
+    }
+
+    static bool FlatpakProtontricksInstalled
+    {
+        get
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            return Directory.Exists(Path.Combine("/var/lib/flatpak/app", FlatpakProtontricksId))
+                || Directory.Exists(Path.Combine(home, ".local", "share", "flatpak", "app", FlatpakProtontricksId));
+        }
+    }
+
+    /// <summary>True when a same-user wineserver claims this canonical prefix (occupied).</summary>
+    public static bool IsPrefixInUse(string prefixRoot)
+    {
+        var canonical = LinuxProcess.Canonical(prefixRoot);
+        if (canonical is null) return false;
+        var id = LinuxProcess.FileIdentity(canonical);
+        if (id is null) return false;
+        foreach (var (pid, _) in LinuxProcess.ListWineServers())
+        {
+            var env = LinuxProcess.ReadWineEnv(pid);
+            if (env is null) continue;
+            var (winePrefix, compat, _) = env.Value;
+            var claimed = compat.Length > 0
+                ? LinuxProcess.Canonical(Path.Combine(compat, "pfx"))
+                : LinuxProcess.Canonical(winePrefix);
+            if (claimed is null) continue;
+            if (LinuxProcess.FileIdentity(claimed) == id) return true;
+        }
+        return false;
+    }
+
+    static string Tail(string text, int limit = 1200) =>
+        text.Length <= limit ? text : text[^limit..];
+
+    /// <summary>Effective Windows version from `winecfg /v`: exactly one nonempty line, a whitelisted
+    /// token after trimming CR/outer whitespace. Anything else fails before installing.</summary>
+    public static string ParseWindowsVersionOutput(string output)
+    {
+        var lines = output.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(l => l.Trim())
+            .Where(l => l.Length > 0)
+            .ToList();
+        if (lines.Count != 1)
+            throw new PrepareException($"Could not read the effective Windows version (output: '{Tail(output, 120)}').");
+        return ValidateVersionToken(lines[0]);
+    }
+
+    /// <summary>App-owned local profile setup: initialize if missing, then install only the missing
+    /// verbs in order, saving/restoring the effective Windows version around the installers.</summary>
+    public static async Task<PrepareOutcome> PrepareLocalAsync(PrefixProfile profile, IProcessRunner runner,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(profile.ProtonDir) || !Directory.Exists(profile.ProtonDir)
+                || !File.Exists(Path.Combine(profile.ProtonDir, "proton")))
+                return new PrepareOutcome(false, "Choose an installed Proton directory containing the `proton` executable.");
+            var existing = LinuxProcess.Canonical(profile.PrefixRoot);
+            if (!profile.Owned)
+            {
+                if (existing is null)
+                    return new PrepareOutcome(false, "This profile's prefix is not present on disk; create a new app-owned profile to prepare it.");
+                var st = ProtonRuntime.ReadRuntimeStatus(existing);
+                if (!st.Ready)
+                    return new PrepareOutcome(false,
+                        $"Existing local profiles are read-only; missing runtimes: {string.Join(", ", st.Missing)}. Create a new profile instead.");
+                return new PrepareOutcome(true, "Prefix already has .NET 4.8 and VC++ 2022 (read-only profile).");
+            }
+            if (existing is not null && IsPrefixInUse(existing))
+                return new PrepareOutcome(false, "This prefix is in use by a running game or trainer; close it first.");
+            if (existing is null)
+            {
+                var (irc, iout) = await runner.RunAsync(UmuInitCommand(profile.PrefixRoot, profile.ProtonDir), ct)
+                    .ConfigureAwait(false);
+                if (!Directory.Exists(profile.PrefixRoot) || !File.Exists(Path.Combine(profile.PrefixRoot, "system.reg")))
+                    return new PrepareOutcome(false, $"Prefix initialization failed (exit {irc}): {Tail(iout)}");
+            }
+            var canonical = LinuxProcess.Canonical(profile.PrefixRoot);
+            if (canonical is null) return new PrepareOutcome(false, "Prefix directory is missing after initialization.");
+            var status = ProtonRuntime.ReadRuntimeStatus(canonical);
+            if (status.Unknown) return new PrepareOutcome(false, status.UnknownReason ?? "Registry unreadable.");
+            var missing = MissingVerbs(status);
+            if (missing.Count == 0) return new PrepareOutcome(true, "Prefix already has .NET 4.8 and VC++ 2022.");
+
+            var (qrc, qout) = await runner.RunAsync(UmuWinecfgVersion(canonical, profile.ProtonDir, "", query: true), ct)
+                .ConfigureAwait(false);
+            if (qrc != 0)
+                return new PrepareOutcome(false, $"Could not read effective Windows version (exit {qrc}): {Tail(qout)}");
+            string version;
+            try { version = ParseWindowsVersionOutput(qout); }
+            catch (PrepareException e) { return new PrepareOutcome(false, e.Message); }
+
+            var (wrc, wout) = await runner.RunAsync(UmuWinetricksCommand(canonical, profile.ProtonDir, missing), ct)
+                .ConfigureAwait(false);
+            var (rrc, rout) = await runner.RunAsync(UmuWinecfgVersion(canonical, profile.ProtonDir, version, query: false), ct)
+                .ConfigureAwait(false);
+            if (wrc != 0)
+                return new PrepareOutcome(false,
+                    $"Installer failed (exit {wrc}){(rrc != 0 ? $"; restoring Windows version also failed (exit {rrc}): {Tail(rout)}" : "")}: {Tail(wout)}");
+            if (rrc != 0)
+                return new PrepareOutcome(false,
+                    $"Installer succeeded but restoring Windows version '{version}' failed (exit {rrc}): {Tail(rout)}");
+            var after = ProtonRuntime.ReadRuntimeStatus(canonical);
+            if (!after.Ready)
+                return new PrepareOutcome(false,
+                    $"Runtimes still missing after setup: {string.Join(", ", after.Missing)}.");
+            return new PrepareOutcome(true, "Prefix prepared: .NET 4.8 and VC++ 2022 ready.");
+        }
+        catch (Exception e) when (e is PrepareException or System.ComponentModel.Win32Exception
+            or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            return new PrepareOutcome(false, e.Message);
+        }
+    }
+
+    /// <summary>Steam profile setup through native protontricks: verify the exact prefix/Proton and
+    /// no active wineserver, back up pfx, install only missing verbs, restore the Windows version.</summary>
+    public static async Task<PrepareOutcome> PrepareSteamAsync(SteamGame game, string steamRoot,
+        IProcessRunner runner, CancellationToken ct = default)
+    {
+        try
+        {
+            if (!Directory.Exists(game.CompatData))
+                return new PrepareOutcome(false,
+                    "Launch this game with Proton in Steam first; the compatdata prefix is not initialized.");
+            var pfx = LinuxProcess.Canonical(game.WinePrefix);
+            if (pfx is null)
+                return new PrepareOutcome(false, "This game's Proton prefix (pfx) is missing on disk.");
+            if (new DirectoryInfo(pfx).LinkTarget is not null)
+                return new PrepareOutcome(false, "Prefix is a symlink; refusing to operate on it.");
+            if (IsPrefixInUse(pfx))
+                return new PrepareOutcome(false, "This prefix is in use; close the game first.");
+            if (LinuxProcess.ListProcesses().Any(p => p.Name is "steam" or "steamwebhelper"))
+                return new PrepareOutcome(false, "Close Steam completely before preparing a Steam prefix.");
+
+            ProcessSpec Scoped(ProcessSpec spec)
+            {
+                var env = new Dictionary<string, string>(spec.Environment) { ["STEAM_DIR"] = steamRoot };
+                // Prefer native `protontricks` on PATH; fall back to the Flatpak export of the same tool.
+                if (!ProtontricksOnPath && FlatpakProtontricksInstalled)
+                {
+                    return new ProcessSpec
+                    {
+                        Executable = "flatpak",
+                        Arguments = ["run", "--command=protontricks", FlatpakProtontricksId, .. spec.Arguments],
+                        WorkingDirectory = spec.WorkingDirectory,
+                        Environment = env,
+                    };
+                }
+                return new ProcessSpec
+                {
+                    Executable = spec.Executable,
+                    Arguments = spec.Arguments,
+                    WorkingDirectory = spec.WorkingDirectory,
+                    Environment = env,
+                };
+            }
+
+            var (qrc, qout) = await runner.RunAsync(Scoped(ProtontricksEnvQuery(game.AppId, steamRoot)), ct)
+                .ConfigureAwait(false);
+            if (qrc != 0)
+                return new PrepareOutcome(false,
+                    $"protontricks could not query AppID {game.AppId} (exit {qrc}); is protontricks installed? {Tail(qout)}");
+            var parts = qout.Split('\0');
+            var reportedPrefix = LinuxProcess.Canonical(parts[0].Trim()) ?? Path.GetFullPath(parts[0].Trim());
+            var reportedProton = (parts.Length > 1 ? parts[1].Trim() : "").TrimEnd('/');
+            var expectedProton = ProtonDirFromConfigInfo(game.CompatData);
+            if (expectedProton is null || reportedPrefix != pfx || reportedProton != expectedProton)
+                return new PrepareOutcome(false, "Start this game once with its selected Proton, then refresh.");
+
+            var status = ProtonRuntime.ReadRuntimeStatus(pfx);
+            if (status.Unknown) return new PrepareOutcome(false, status.UnknownReason ?? "Registry unreadable.");
+            var missing = MissingVerbs(status);
+            if (missing.Count == 0) return new PrepareOutcome(true, "Prefix already has .NET 4.8 and VC++ 2022.");
+
+            await runner.RunAsync(Scoped(ProtontricksWaitWineserver(game.AppId)), ct).ConfigureAwait(false);
+            if (IsPrefixInUse(pfx))
+                return new PrepareOutcome(false,
+                    "An active wineserver is still using this prefix; close the game and any Wine process.");
+            if (LinuxProcess.ListProcesses().Any(p => p.Name is "steam" or "steamwebhelper"))
+                return new PrepareOutcome(false, "Steam was reopened; close it before preparing the prefix.");
+
+            var backupParent = Path.Combine(game.CompatData, ".fling-launcher-backups");
+            Directory.CreateDirectory(backupParent);
+            var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..6];
+            var backupTarget = Path.Combine(backupParent, "pre-setup-" + stamp);
+            var stage = Path.Combine(backupParent, ".stage-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(stage);
+            var copy = new ProcessSpec
+            {
+                Executable = "cp",
+                Arguments = ["-a", "--reflink=auto", "--", pfx, Path.Combine(stage, "pfx")],
+            };
+            var (crc, cout) = await runner.RunAsync(copy, ct).ConfigureAwait(false);
+            if (crc != 0 || !Directory.Exists(Path.Combine(stage, "pfx")))
+            {
+                try { Directory.Delete(stage, recursive: true); } catch { }
+                return new PrepareOutcome(false, $"Backup failed; nothing was installed. {Tail(cout)}");
+            }
+            if (Directory.Exists(backupTarget))
+            {
+                try { Directory.Delete(stage, recursive: true); } catch { }
+                return new PrepareOutcome(false, "Backup target already exists; nothing was installed.");
+            }
+            Directory.Move(stage, backupTarget);
+            if (IsPrefixInUse(pfx))
+                return new PrepareOutcome(false,
+                    $"A wineserver appeared during backup; nothing was installed. Backup: {backupTarget}", backupTarget);
+
+            var (vqrc, vqout) = await runner.RunAsync(Scoped(ProtontricksWinecfg(game.AppId, query: true)), ct)
+                .ConfigureAwait(false);
+            if (vqrc != 0)
+                return new PrepareOutcome(false,
+                    $"Could not read effective Windows version (exit {vqrc}): {Tail(vqout)}. Backup: {backupTarget}", backupTarget);
+            string version;
+            try { version = ParseWindowsVersionOutput(vqout); }
+            catch (PrepareException e)
+            {
+                return new PrepareOutcome(false, $"{e.Message} Backup: {backupTarget}", backupTarget);
+            }
+
+            var (wrc, wout) = await runner.RunAsync(Scoped(ProtontricksWinetricks(game.AppId, missing)), ct)
+                .ConfigureAwait(false);
+            var (rrc, rout) = await runner.RunAsync(Scoped(ProtontricksWinecfg(game.AppId, query: false, version)), ct)
+                .ConfigureAwait(false);
+            if (wrc != 0)
+                return new PrepareOutcome(false,
+                    $"Installer failed (exit {wrc}){(rrc != 0 ? $"; restoring Windows version also failed (exit {rrc}): {Tail(rout)}" : "")}: {Tail(wout)}. Backup: {backupTarget}",
+                    backupTarget);
+            if (rrc != 0)
+                return new PrepareOutcome(false,
+                    $"Installer succeeded but restoring Windows version '{version}' failed (exit {rrc}): {Tail(rout)}. Backup: {backupTarget}",
+                    backupTarget);
+            var after = ProtonRuntime.ReadRuntimeStatus(pfx);
+            if (!after.Ready)
+                return new PrepareOutcome(false,
+                    $"Runtimes still missing after setup: {string.Join(", ", after.Missing)}. Backup: {backupTarget}",
+                    backupTarget);
+            return new PrepareOutcome(true, "Prefix prepared: .NET 4.8 and VC++ 2022 ready.", backupTarget);
+        }
+        catch (Exception e) when (e is PrepareException or System.ComponentModel.Win32Exception
+            or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            return new PrepareOutcome(false,
+                e is System.ComponentModel.Win32Exception
+                    ? "protontricks is not installed; install the distro package 'protontricks' (with winetricks and cabextract), then retry."
+                    : e.Message);
+        }
+    }
 }
 
 /// <summary>A concrete child process the app may start: argv list and explicit env. Never a shell,
@@ -168,6 +432,9 @@ public sealed class ProcessSpec
             WorkingDirectory = cwdOverride ?? WorkingDirectory ?? "",
         };
         foreach (var arg in Arguments) psi.ArgumentList.Add(arg);
+        // Never inherit conflicting Wine/Steam/UMU selectors; explicit Environment entries below
+        // re-add the ones this command needs.
+        foreach (var key in GameLaunch.InheritedKeysToStrip) psi.Environment.Remove(key);
         foreach (var (k, v) in Environment) psi.Environment[k] = v;
         foreach (var (k, v) in extraEnv) psi.Environment[k] = v;
         return psi;

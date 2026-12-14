@@ -113,6 +113,64 @@ public class WorkbenchUiTests
     }
 
     [AvaloniaFact]
+    public void Selecting_a_game_loads_its_downloaded_trainer_and_offers_run_trainer()
+    {
+        TestAppBuilder.ResetHome();
+        var prefix = "/tmp/flingtests-prefix-cached";
+        Directory.CreateDirectory(prefix);
+        var profileId = Guid.NewGuid();
+        var game = new LocalGame
+        {
+            Id = Guid.NewGuid(), Name = "Cached Game", GameExe = "/tmp/cached-game.exe", ProfileId = profileId,
+        };
+        Library.Save(new LibraryStore
+        {
+            Profiles = [new PrefixProfile { Id = profileId, Label = "P", PrefixRoot = prefix, ProtonDir = "" }],
+            LocalGames = [game],
+        });
+        var key = new GameId.Local(game.Id).DiskKey;
+        var release = new Release
+        {
+            Label = "cached-v1",
+            PageUrl = new Uri("https://flingtrainer.com/trainer/cached-trainer/"),
+            DownloadUrl = new Uri("https://flingtrainer.com/wp-content/uploads/2024/06/cached.zip"),
+        };
+        var dir = TrainerDownload.TrainerDir(key, release.DownloadUrl);
+        Directory.CreateDirectory(dir);
+        var bytes = new byte[] { 0x4D, 0x5A, 1, 2, 3 };
+        File.WriteAllBytes(Path.Combine(dir, "trainer.exe"), bytes);
+        var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
+        File.WriteAllText(Path.Combine(dir, "release.json"),
+            System.Text.Json.JsonSerializer.Serialize(new ReleaseRecord
+            {
+                Label = release.Label, PageUrl = release.PageUrl.ToString(),
+                DownloadUrl = release.DownloadUrl.ToString(), GameKey = key, Sha256 = sha,
+            }));
+
+        var window = new MainWindow();
+        window.Show();
+        try
+        {
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (DateTime.UtcNow < deadline && window.Model.Rows.Count == 0)
+            {
+                Dispatcher.UIThread.RunJobs();
+                Thread.Sleep(20);
+            }
+            Dispatcher.UIThread.RunJobs();
+            var downloaded = window.FindControl<ListBox>("DownloadedList");
+            Assert.NotNull(downloaded);
+            Assert.Single(window.Model.Downloaded);
+            var primary = window.FindControl<Button>("PrimaryActionButton");
+            Assert.NotNull(primary);
+            Assert.Equal("Run trainer", primary.Content);
+            Assert.NotNull(window.FindControl<Button>("StartButton"));
+            Assert.NotNull(window.FindControl<Button>("PreparePrefixButton"));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void Empty_library_leaves_diagnostics_blank_without_crashing()
     {
         var window = BuildWindow();

@@ -14,7 +14,7 @@
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
         <Button x:Name="RefreshLibraryButton" Content="Refresh library" Click="OnRefreshLibrary" />
-        <Button x:Name="AddGameButton" Content="Add game" />
+        <Button x:Name="AddGameButton" Content="Add game" Click="OnAddGame" />
       </StackPanel>
     </Grid>
 
@@ -24,7 +24,7 @@
       <!-- Rail: independently scrolling, grouped Local then Steam -->
       <Border Grid.Column="0" Background="{DynamicResource ThemeSurfaceBrush}" CornerRadius="4"
               Padding="0" Margin="0,0,8,0">
-        <ListBox x:Name="GameRail" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+        <ListBox x:Name="GameRail" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected, Mode=OneWay}"
                  Padding="4">
           <ListBox.ItemTemplate>
             <DataTemplate>
@@ -49,6 +49,8 @@
                          TextWrapping="Wrap" FontWeight="Medium" />
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <Button x:Name="PrimaryActionButton" Content="Download" FontWeight="SemiBold" Click="OnPrimaryAction" />
+                <Button x:Name="StartButton" Content="Start game" Click="OnStartGame" />
+                <Button x:Name="PreparePrefixButton" Content="Prepare prefix" Click="OnPreparePrefix" />
                 <Button x:Name="SecondaryActionButton" Content="Open FLiNG page" Click="OnOpenFlingPage" />
               </StackPanel>
             </StackPanel>
@@ -68,11 +70,21 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
                   <RadioButton GroupName="releases" Content="{Binding Label}"
+                               Click="OnReleaseChecked"
                                HorizontalContentAlignment="Left"
                                Padding="8,6" Margin="0,0,0,4" MinWidth="200" />
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            <TextBlock Classes="muted" Text="Downloaded" />
+            <ListBox x:Name="DownloadedList" ItemsSource="{Binding Downloaded}" MaxHeight="140"
+                     SelectionChanged="OnDownloadedSelectionChanged">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding Record.Label}" TextWrapping="Wrap" />
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
           </StackPanel>
 
           <!-- Prefix details expander -->

@@ -396,6 +396,62 @@ public class TrainerDownloadTests
     }
 
     [Fact]
+    public async Task List_downloaded_returns_verified_entries_and_rejects_tampering_or_foreign_game()
+    {
+        TestAppBuilder.ResetHome();
+        var exe = PeImage();
+        var zip = ZipBytes(z => AddEntry(z, "trainer.exe", exe));
+        using var client = new HttpClient(new StubHandler(_ => Ok(zip)));
+        var release = new Release
+        {
+            Label = "civ6-v1",
+            PageUrl = new Uri(Page),
+            DownloadUrl = new Uri(Archive),
+        };
+        var target = await TrainerDownload.DownloadAsync(client, release, "local-abc",
+            TestContext.Current.CancellationToken);
+
+        var listed = TrainerDownload.ListDownloaded("local-abc");
+        var entry = Assert.Single(listed);
+        Assert.Equal(target, entry.Dir);
+        Assert.Equal("civ6-v1", entry.Release.Label);
+        Assert.True(TrainerDownload.TryReadRunnable("local-abc", target, out _, out _, out _));
+
+        Assert.Empty(TrainerDownload.ListDownloaded("local-other"));
+        Assert.False(TrainerDownload.TryReadRunnable("local-other", target, out _, out _, out var wrongGame));
+        Assert.Contains("does not belong", wrongGame, StringComparison.Ordinal);
+
+        File.WriteAllBytes(Path.Combine(target, "trainer.exe"), [.. exe, 0]);
+        Assert.False(TrainerDownload.TryReadRunnable("local-abc", target, out _, out _, out var tampered));
+        Assert.Contains("SHA-256", tampered, StringComparison.Ordinal);
+        Assert.Empty(TrainerDownload.ListDownloaded("local-abc"));
+    }
+
+    [Fact]
+    public async Task List_downloaded_rejects_a_symlinked_trainer_executable()
+    {
+        TestAppBuilder.ResetHome();
+        var exe = PeImage();
+        var zip = ZipBytes(z => AddEntry(z, "trainer.exe", exe));
+        using var client = new HttpClient(new StubHandler(_ => Ok(zip)));
+        var release = new Release
+        {
+            Label = "civ6-v1",
+            PageUrl = new Uri(Page),
+            DownloadUrl = new Uri(Archive),
+        };
+        var target = await TrainerDownload.DownloadAsync(client, release, "local-sym",
+            TestContext.Current.CancellationToken);
+        var real = Path.Combine(NewTempDir(), "real.exe");
+        File.Move(Path.Combine(target, "trainer.exe"), real);
+        File.CreateSymbolicLink(Path.Combine(target, "trainer.exe"), real);
+
+        Assert.False(TrainerDownload.TryReadRunnable("local-sym", target, out _, out _, out var error));
+        Assert.Contains("symlink", error, StringComparison.Ordinal);
+        Assert.Empty(TrainerDownload.ListDownloaded("local-sym"));
+    }
+
+    [Fact]
     public async Task Failed_download_leaves_nothing_runnable_behind()
     {
         TestAppBuilder.ResetHome();

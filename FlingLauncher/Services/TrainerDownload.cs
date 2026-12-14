@@ -129,6 +129,93 @@ public static class TrainerDownload
         return Path.Combine(Library.DataDir, "trainers", gameKey, urlHash);
     }
 
+    /// <summary>A completed cached download: directory, persisted record and its Release view.</summary>
+    public sealed record DownloadedTrainer(string Dir, ReleaseRecord Record, Release Release);
+
+    public static string TrainersRoot(string gameKey) => Path.Combine(Library.DataDir, "trainers", gameKey);
+
+    /// <summary>Lists this game's cached trainers whose record, game binding, directory key and
+    /// executable hash all verify. Unreadable or incomplete records are skipped.</summary>
+    public static IReadOnlyList<DownloadedTrainer> ListDownloaded(string gameKey)
+    {
+        var root = TrainersRoot(gameKey);
+        if (!Directory.Exists(root)) return [];
+        var result = new List<DownloadedTrainer>();
+        foreach (var dir in Directory.EnumerateDirectories(root))
+        {
+            if (TryReadRunnable(gameKey, dir, out var record, out var release, out _))
+                result.Add(new DownloadedTrainer(dir, record!, release!));
+        }
+        return result
+            .OrderBy(d => d.Record.Label, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(d => d.Dir, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>Rechecks a cached trainer for explicit launch: regular trainer.exe, matching SHA-256,
+    /// release.json game key and directory key derived from the download URL.</summary>
+    public static bool TryReadRunnable(string gameKey, string trainerDir, out ReleaseRecord? record,
+        out Release? release, out string error)
+    {
+        record = null;
+        release = null;
+        error = "";
+        try
+        {
+            var exe = Path.Combine(trainerDir, "trainer.exe");
+            var json = Path.Combine(trainerDir, "release.json");
+            if (!File.Exists(exe) || !File.Exists(json))
+            {
+                error = "Trainer files are missing; download the release again.";
+                return false;
+            }
+            // Regular file only: never launch through a symlink planted in the cache.
+            if (new FileInfo(exe).LinkTarget is not null)
+            {
+                error = "trainer.exe is a symlink; refusing to run it.";
+                return false;
+            }
+            var parsed = JsonSerializer.Deserialize<ReleaseRecord>(File.ReadAllText(json));
+            if (parsed is null || parsed.GameKey != gameKey)
+            {
+                error = "Cached trainer record does not belong to this game.";
+                return false;
+            }
+            if (!Uri.TryCreate(parsed.DownloadUrl, UriKind.Absolute, out var downloadUrl)
+                || !Uri.TryCreate(parsed.PageUrl, UriKind.Absolute, out var pageUrl))
+            {
+                error = "Cached trainer record has invalid URLs.";
+                return false;
+            }
+            if (!Path.GetFullPath(trainerDir).Equals(Path.GetFullPath(TrainerDir(gameKey, downloadUrl)),
+                    StringComparison.Ordinal))
+            {
+                error = "Cached trainer directory does not match its download URL.";
+                return false;
+            }
+            if (parsed.Sha256 is not { Length: 64 })
+            {
+                error = "Cached trainer record has no valid SHA-256.";
+                return false;
+            }
+            using var stream = File.Open(exe, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var hash = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+            if (hash != parsed.Sha256)
+            {
+                error = "trainer.exe does not match its stored SHA-256; refusing to run it.";
+                return false;
+            }
+            record = parsed;
+            release = new Release { Label = parsed.Label, PageUrl = pageUrl, DownloadUrl = downloadUrl };
+            return true;
+        }
+        catch (Exception e)
+        {
+            error = $"Could not verify cached trainer: {e.Message}";
+            return false;
+        }
+    }
+
     /// <summary>A completed download: trainer.exe + release.json with matching hashes.</summary>
     public static bool IsCachedComplete(string trainerDir)
     {
