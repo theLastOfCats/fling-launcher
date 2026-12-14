@@ -30,6 +30,7 @@ internal static class TestEnvironment
         {
             Directory.CreateDirectory(dir);
         }
+        FlingLauncher.Services.Localization.Current.SetLanguage("en", save: false);
     }
 }
 
@@ -55,6 +56,7 @@ public static class TestAppBuilder
         {
             Directory.CreateDirectory(dir);
         }
+        FlingLauncher.Services.Localization.Current.SetLanguage("en", save: false);
         if (libraryJson == null) return;
         var configDir = ConfigDir;
         Directory.CreateDirectory(configDir);

@@ -8,7 +8,8 @@ public sealed record GameRow(GameId Id, string Name, string Kind, string StatusT
 {
     public string Key => Id.DiskKey;
     public bool NotHidden => !Hidden;
-    public string HideTooltip => Hidden ? "Unhide game" : "Hide game";
+    public string HideTooltip => Hidden ? Localization.T("rail.tooltip.unhide") : Localization.T("rail.tooltip.hide");
+    public string HiddenBadgeText => Localization.T("rail.badge.hidden");
 }
 
 /// <summary>Workbench state shared between views and tests: library rows, selection, search and
@@ -25,7 +26,7 @@ public sealed class WorkbenchModel
     public GameRow? Selected { get; private set; }
     public bool ShowHidden { get; private set; }
     public string SearchText { get; set; } = "";
-    public string StatusLine { get; set; } = "Select a game.";
+    public string StatusLine { get; set; } = Localization.T("status.select_game");
     /// <summary>Attention-class status (errors, warnings): rendered with semantic attention styling, never color alone.</summary>
     public bool StatusAttention { get; set; }
 
@@ -66,8 +67,8 @@ public sealed class WorkbenchModel
         var kept = Selected is null ? null : RailRows.FirstOrDefault(r => r.Key == Selected.Key);
         Selected = kept ?? RailRows.FirstOrDefault();
         StatusLine = Selected is null
-            ? (Rows.Count > 0 && !ShowHidden ? "All games are hidden; turn on Show hidden." : "Add a game to begin.")
-            : $"Selected {Selected.Name}.";
+            ? (Rows.Count > 0 && !ShowHidden ? Localization.T("status.all_hidden") : Localization.T("status.add_game_to_begin"))
+            : Localization.F("status.selected_game", ("game", Selected.Name));
     }
 
     /// <summary>Rebuilds the rail collection from visibility state.</summary>
@@ -98,7 +99,7 @@ public sealed class WorkbenchModel
             CatalogMatches.Clear();
             Releases.Clear();
             Downloaded.Clear();
-            StatusLine = $"Selected {row.Name}.";
+            StatusLine = Localization.F("status.selected_game", ("game", row.Name));
             StatusAttention = false;
         }
     }
@@ -132,7 +133,9 @@ public sealed class WorkbenchModel
         else
         {
             foreach (var release in found ?? []) Releases.Add(release);
-            StatusLine = found is { Count: > 0 } ? $"{found.Count} releases for {forRow.Name}." : "No standalone ZIP found.";
+            StatusLine = found is { Count: > 0 }
+                ? Localization.F("status.releases_for", ("count", found.Count), ("game", forRow.Name))
+                : Localization.T("status.no_standalone_zip");
             StatusAttention = false;
         }
     }

@@ -13,15 +13,12 @@ namespace FlingLauncher.Views;
 /// <summary>Adds a manual local game entry: EXE paths plus an existing or newly created runtime profile.</summary>
 public sealed class AddGameDialog : Window
 {
-    static readonly string NewProfileItem = "New profile…";
-    static readonly string PickInstalledProtonItem = "Choose installed Proton…";
-
     readonly LibraryStore _store;
     readonly IReadOnlyList<(string Name, string Path)> _installedProtons;
 
-    readonly TextBox _exe = new() { Name = "GameExeBox", PlaceholderText = "/path/to/game.exe" };
-    readonly TextBox _name = new() { Name = "GameNameBox", PlaceholderText = "Game name" };
-    readonly TextBox _runningExe = new() { Name = "RunningExeBox", PlaceholderText = "Optional launcher stub .exe" };
+    readonly TextBox _exe = new() { Name = "GameExeBox", PlaceholderText = Localization.T("add_game.field.exe_placeholder") };
+    readonly TextBox _name = new() { Name = "GameNameBox", PlaceholderText = Localization.T("add_game.field.name_placeholder") };
+    readonly TextBox _runningExe = new() { Name = "RunningExeBox", PlaceholderText = Localization.T("add_game.advanced.placeholder") };
     readonly StackPanel _runningExeBody = new() { Spacing = 6, IsVisible = false };
     readonly Avalonia.Controls.Shapes.Path _advancedChevronClosed;
     readonly Avalonia.Controls.Shapes.Path _advancedChevronOpen;
@@ -32,15 +29,15 @@ public sealed class AddGameDialog : Window
     readonly SelectableTextBlock _existingProtonText = new() { Classes = { "mono" }, TextWrapping = TextWrapping.Wrap };
 
     readonly StackPanel _newProfilePanel = new() { Name = "NewProfilePanel", Spacing = 10 };
-    readonly TextBox _profileLabel = new() { Name = "ProfileLabelBox", PlaceholderText = "e.g. Main Proton prefix" };
-    readonly RadioButton _ownedMode = new() { Name = "OwnedPrefixRadio", Content = "Create app-owned prefix", GroupName = "PrefixMode", IsChecked = true };
-    readonly RadioButton _existingMode = new() { Name = "ExistingPrefixRadio", Content = "Use existing prefix", GroupName = "PrefixMode" };
+    readonly TextBox _profileLabel = new() { Name = "ProfileLabelBox", PlaceholderText = Localization.T("add_game.field.profile_label_placeholder") };
+    readonly RadioButton _ownedMode = new() { Name = "OwnedPrefixRadio", Content = Localization.T("add_game.mode.owned"), GroupName = "PrefixMode", IsChecked = true };
+    readonly RadioButton _existingMode = new() { Name = "ExistingPrefixRadio", Content = Localization.T("add_game.mode.existing"), GroupName = "PrefixMode" };
     readonly Border _ownedHintBox = new() { CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(1), Padding = new Thickness(10, 8) };
     readonly StackPanel _existingPrefixRow = new() { Name = "ExistingPrefixRow", Spacing = 4, IsVisible = false };
-    readonly TextBox _prefixRoot = new() { Name = "PrefixRootBox", PlaceholderText = "/path/to/prefix (drive_c + system.reg)" };
+    readonly TextBox _prefixRoot = new() { Name = "PrefixRootBox", PlaceholderText = Localization.T("add_game.field.existing_prefix_placeholder") };
 
     readonly ComboBox _protonPicker = new() { Name = "ProtonPicker", HorizontalAlignment = HorizontalAlignment.Stretch };
-    readonly TextBox _protonDir = new() { Name = "ProtonDirBox", PlaceholderText = "/path/to/Proton (contains proton)" };
+    readonly TextBox _protonDir = new() { Name = "ProtonDirBox", PlaceholderText = Localization.T("add_game.field.proton_dir_placeholder") };
 
     readonly Border _errorBanner = new() { Name = "ErrorBanner", IsVisible = false, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(12, 9) };
     readonly TextBlock _error = new() { Name = "ErrorText", TextWrapping = TextWrapping.Wrap, Classes = { "attention" }, FontSize = 12.5 };
@@ -53,7 +50,7 @@ public sealed class AddGameDialog : Window
         _installedProtons = installedProtons
             ?? (OperatingSystem.IsWindows() ? [] : PrefixPreparer.DiscoverInstalledProtons());
 
-        Title = "Add local game";
+        Title = Localization.T("add_game.title");
         Width = 610;
         Height = OperatingSystem.IsWindows() ? 390 : 740;
         MinWidth = 480;
@@ -72,7 +69,7 @@ public sealed class AddGameDialog : Window
         BindResource(_errorBanner, Border.BorderBrushProperty, "ThemeAttentionBorderBrush");
 
         // Populate profile selector
-        _profile.Items.Add(NewProfileItem);
+        _profile.Items.Add(Localization.T("add_game.profile.new"));
         foreach (var profile in store.Profiles)
             _profile.Items.Add($"{profile.Label} — {profile.PrefixRoot}");
         _profile.SelectedIndex = 0;
@@ -82,7 +79,7 @@ public sealed class AddGameDialog : Window
         _existingMode.IsCheckedChanged += (_, _) => UpdateProfileFields();
 
         // Populate installed Proton picker (never auto-selects a build)
-        _protonPicker.Items.Add(PickInstalledProtonItem);
+        _protonPicker.Items.Add(Localization.T("add_game.proton.pick_installed"));
         foreach (var (name, _) in _installedProtons)
             _protonPicker.Items.Add(name);
         _protonPicker.SelectedIndex = 0;
@@ -98,12 +95,12 @@ public sealed class AddGameDialog : Window
         BindResource(header, Border.BackgroundProperty, "ThemeTopBarBrush");
         BindResource(header, Border.BorderBrushProperty, "ThemeBorderBrush");
         var headerStack = new StackPanel { Spacing = 3 };
-        headerStack.Children.Add(new TextBlock { Text = "Add local game", FontSize = 17, FontWeight = FontWeight.SemiBold });
+        headerStack.Children.Add(new TextBlock { Text = Localization.T("add_game.title"), FontSize = 17, FontWeight = FontWeight.SemiBold });
         headerStack.Children.Add(new TextBlock
         {
             Text = OperatingSystem.IsWindows()
-                ? "Register a local Windows game executable."
-                : "Register a Windows executable and pair it with a Wine/Proton prefix.",
+                ? Localization.T("add_game.subtitle.windows")
+                : Localization.T("add_game.subtitle.linux"),
             Classes = { "muted" },
             FontSize = 12.5,
             TextWrapping = TextWrapping.Wrap,
@@ -111,10 +108,11 @@ public sealed class AddGameDialog : Window
         header.Child = headerStack;
 
         // ---- Card 1: Game ----
+        var browseText = Localization.T("add_game.browse");
         var gameStack = new StackPanel { Spacing = 10 };
-        gameStack.Children.Add(new TextBlock { Text = "Game", Classes = { "section" } });
-        gameStack.Children.Add(FieldRow("Game executable (.exe)", InputWithBrowse(_exe, "Browse…", BrowseGameExeAsync)));
-        gameStack.Children.Add(FieldRow("Game name", _name));
+        gameStack.Children.Add(new TextBlock { Text = Localization.T("add_game.section.game"), Classes = { "section" } });
+        gameStack.Children.Add(FieldRow(Localization.T("add_game.field.exe"), InputWithBrowse(_exe, browseText, BrowseGameExeAsync)));
+        gameStack.Children.Add(FieldRow(Localization.T("add_game.field.name"), _name));
 
         // Optional Running EXE disclosure
         var advancedToggle = new Button
@@ -129,7 +127,7 @@ public sealed class AddGameDialog : Window
         chevronHost.Children.Add(_advancedChevronClosed);
         chevronHost.Children.Add(_advancedChevronOpen);
         advHeader.Children.Add(chevronHost);
-        advHeader.Children.Add(new TextBlock { Text = "Launcher stub / Running EXE (optional)", Classes = { "muted" }, FontSize = 12 });
+        advHeader.Children.Add(new TextBlock { Text = Localization.T("add_game.advanced.toggle"), Classes = { "muted" }, FontSize = 12 });
         advancedToggle.Content = advHeader;
         advancedToggle.Click += (_, _) =>
         {
@@ -140,20 +138,20 @@ public sealed class AddGameDialog : Window
         };
         _runningExeBody.Children.Add(new TextBlock
         {
-            Text = "Only needed if Game EXE launches a separate game binary so the launcher knows which .exe to detect.",
+            Text = Localization.T("add_game.advanced.hint"),
             Classes = { "muted" },
             FontSize = 11.5,
             TextWrapping = TextWrapping.Wrap,
         });
-        _runningExeBody.Children.Add(InputWithBrowse(_runningExe, "Browse…", BrowseRunningExeAsync));
+        _runningExeBody.Children.Add(InputWithBrowse(_runningExe, browseText, BrowseRunningExeAsync));
         gameStack.Children.Add(advancedToggle);
         gameStack.Children.Add(_runningExeBody);
         var gameCard = Card(gameStack);
 
         // ---- Card 2: Runtime prefix ----
         var prefixStack = new StackPanel { Spacing = 12 };
-        prefixStack.Children.Add(new TextBlock { Text = "Runtime prefix", Classes = { "section" } });
-        prefixStack.Children.Add(FieldRow("Profile", _profile));
+        prefixStack.Children.Add(new TextBlock { Text = Localization.T("add_game.section.prefix"), Classes = { "section" } });
+        prefixStack.Children.Add(FieldRow(Localization.T("add_game.field.profile"), _profile));
 
         // Existing profile summary (visible when an existing profile is selected)
         var summaryGrid = new Grid
@@ -161,11 +159,11 @@ public sealed class AddGameDialog : Window
             ColumnDefinitions = new ColumnDefinitions("70,*"),
             RowDefinitions = new RowDefinitions("Auto,Auto"),
         };
-        var pLbl = new TextBlock { Text = "Prefix", Classes = { "muted" }, FontSize = 12, Margin = new Thickness(0, 0, 8, 6) };
+        var pLbl = new TextBlock { Text = Localization.T("prefix.label.prefix"), Classes = { "muted" }, FontSize = 12, Margin = new Thickness(0, 0, 8, 6) };
         Grid.SetRow(pLbl, 0); Grid.SetColumn(pLbl, 0);
         _existingPrefixText.Margin = new Thickness(0, 0, 0, 6);
         Grid.SetRow(_existingPrefixText, 0); Grid.SetColumn(_existingPrefixText, 1);
-        var rLbl = new TextBlock { Text = "Proton", Classes = { "muted" }, FontSize = 12, Margin = new Thickness(0, 0, 8, 0) };
+        var rLbl = new TextBlock { Text = Localization.T("prefix.label.proton"), Classes = { "muted" }, FontSize = 12, Margin = new Thickness(0, 0, 8, 0) };
         Grid.SetRow(rLbl, 1); Grid.SetColumn(rLbl, 0);
         Grid.SetRow(_existingProtonText, 1); Grid.SetColumn(_existingProtonText, 1);
         summaryGrid.Children.Add(pLbl);
@@ -176,7 +174,7 @@ public sealed class AddGameDialog : Window
         prefixStack.Children.Add(_existingProfileSummary);
 
         // New profile controls (visible only when "New profile…" is selected)
-        _newProfilePanel.Children.Add(FieldRow("Profile label", _profileLabel));
+        _newProfilePanel.Children.Add(FieldRow(Localization.T("add_game.field.profile_label"), _profileLabel));
 
         var modeRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18 };
         modeRow.Children.Add(_ownedMode);
@@ -186,7 +184,7 @@ public sealed class AddGameDialog : Window
         var ownedHintStack = new StackPanel { Spacing = 2 };
         ownedHintStack.Children.Add(new TextBlock
         {
-            Text = "Prefix will be created under fling-launcher/prefixes/<id> when you run Prepare prefix.",
+            Text = Localization.T("add_game.owned_hint"),
             Classes = { "muted" },
             FontSize = 11.5,
             TextWrapping = TextWrapping.Wrap,
@@ -194,11 +192,11 @@ public sealed class AddGameDialog : Window
         _ownedHintBox.Child = ownedHintStack;
         _newProfilePanel.Children.Add(_ownedHintBox);
 
-        _existingPrefixRow.Children.Add(new TextBlock { Text = "Existing prefix directory", Classes = { "muted" }, FontSize = 12 });
-        _existingPrefixRow.Children.Add(InputWithBrowse(_prefixRoot, "Browse…", BrowsePrefixFolderAsync));
+        _existingPrefixRow.Children.Add(new TextBlock { Text = Localization.T("add_game.field.existing_prefix"), Classes = { "muted" }, FontSize = 12 });
+        _existingPrefixRow.Children.Add(InputWithBrowse(_prefixRoot, browseText, BrowsePrefixFolderAsync));
         _existingPrefixRow.Children.Add(new TextBlock
         {
-            Text = "Accepts a Wine/Proton/UMU prefix (with drive_c and system.reg) or a compatdata folder.",
+            Text = Localization.T("add_game.existing_prefix_hint"),
             Classes = { "muted" },
             FontSize = 11.5,
             TextWrapping = TextWrapping.Wrap,
@@ -206,10 +204,10 @@ public sealed class AddGameDialog : Window
         _newProfilePanel.Children.Add(_existingPrefixRow);
 
         var protonStack = new StackPanel { Spacing = 6 };
-        protonStack.Children.Add(new TextBlock { Text = "Proton directory", Classes = { "muted" }, FontSize = 12 });
+        protonStack.Children.Add(new TextBlock { Text = Localization.T("add_game.field.proton_dir"), Classes = { "muted" }, FontSize = 12 });
         if (_installedProtons.Count > 0)
             protonStack.Children.Add(_protonPicker);
-        protonStack.Children.Add(InputWithBrowse(_protonDir, "Browse…", BrowseProtonFolderAsync));
+        protonStack.Children.Add(InputWithBrowse(_protonDir, browseText, BrowseProtonFolderAsync));
         _newProfilePanel.Children.Add(protonStack);
 
         prefixStack.Children.Add(_newProfilePanel);
@@ -229,8 +227,8 @@ public sealed class AddGameDialog : Window
         var footer = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(20, 12) };
         BindResource(footer, Border.BackgroundProperty, "ThemeTopBarBrush");
         BindResource(footer, Border.BorderBrushProperty, "ThemeBorderBrush");
-        var cancel = new Button { Name = "CancelButton", Content = "Cancel", IsCancel = true };
-        var save = new Button { Name = "SaveButton", Content = "Add game", IsDefault = true, Classes = { "primary" } };
+        var cancel = new Button { Name = "CancelButton", Content = Localization.T("confirm.cancel"), IsCancel = true };
+        var save = new Button { Name = "SaveButton", Content = Localization.T("add_game.save"), IsDefault = true, Classes = { "primary" } };
         cancel.Click += (_, _) => Close(null);
         save.Click += (_, _) => Save();
         var buttons = new StackPanel
@@ -319,7 +317,7 @@ public sealed class AddGameDialog : Window
 
     async Task BrowseGameExeAsync()
     {
-        var path = await PickExeAsync("Select game executable");
+        var path = await PickExeAsync(Localization.T("add_game.picker.game_exe"));
         if (path is null) return;
         _exe.Text = path;
         if (string.IsNullOrWhiteSpace(_name.Text))
@@ -331,7 +329,7 @@ public sealed class AddGameDialog : Window
 
     async Task BrowseRunningExeAsync()
     {
-        var path = await PickExeAsync("Select running game executable");
+        var path = await PickExeAsync(Localization.T("add_game.picker.running_exe"));
         if (path is null) return;
         _runningExe.Text = path;
         ClearError();
@@ -339,7 +337,7 @@ public sealed class AddGameDialog : Window
 
     async Task BrowsePrefixFolderAsync()
     {
-        var path = await PickFolderAsync("Select existing Wine/Proton prefix");
+        var path = await PickFolderAsync(Localization.T("add_game.picker.prefix"));
         if (path is null) return;
         if (TryNormalizeExistingPrefix(path, out var canonical, out _))
         {
@@ -362,7 +360,7 @@ public sealed class AddGameDialog : Window
 
     async Task BrowseProtonFolderAsync()
     {
-        var path = await PickFolderAsync("Select installed Proton directory");
+        var path = await PickFolderAsync(Localization.T("add_game.picker.proton"));
         if (path is null) return;
         SetProtonText(path);
         ClearError();
@@ -395,7 +393,7 @@ public sealed class AddGameDialog : Window
             AllowMultiple = false,
             FileTypeFilter =
             [
-                new FilePickerFileType("Windows executables") { Patterns = ["*.exe", "*.EXE"] },
+                new FilePickerFileType(Localization.T("add_game.picker.filter_exe")) { Patterns = ["*.exe", "*.EXE"] },
                 FilePickerFileTypes.All,
             ],
         });
@@ -439,7 +437,9 @@ public sealed class AddGameDialog : Window
         {
             var selected = _store.Profiles[_profile.SelectedIndex - 1];
             _existingPrefixText.Text = selected.PrefixRoot;
-            _existingProtonText.Text = string.IsNullOrWhiteSpace(selected.ProtonDir) ? "not set" : selected.ProtonDir;
+            _existingProtonText.Text = string.IsNullOrWhiteSpace(selected.ProtonDir)
+                ? Localization.T("prefix.proton.not_set")
+                : selected.ProtonDir;
         }
         var owned = _ownedMode.IsChecked == true;
         _ownedHintBox.IsVisible = creating && owned;
@@ -456,12 +456,12 @@ public sealed class AddGameDialog : Window
             var name = _name.Text?.Trim() ?? "";
             if (!TryAbsoluteExe(_exe.Text, out var exe, out var exeError))
             {
-                Fail($"Game EXE: {exeError}");
+                Fail(Localization.F("add_game.err.game_exe", ("error", exeError)));
                 return;
             }
             if (name.Length == 0)
             {
-                Fail("Enter a game name.");
+                Fail(Localization.T("add_game.err.name_required"));
                 return;
             }
             var running = "";
@@ -469,7 +469,7 @@ public sealed class AddGameDialog : Window
             {
                 if (!TryAbsoluteExe(_runningExe.Text, out running, out var runError))
                 {
-                    Fail($"Running EXE: {runError}");
+                    Fail(Localization.F("add_game.err.running_exe", ("error", runError)));
                     return;
                 }
             }
@@ -501,7 +501,7 @@ public sealed class AddGameDialog : Window
                 if (proton.Length == 0 || !IOPath.IsPathRooted(proton) || !Directory.Exists(proton)
                     || !File.Exists(IOPath.Combine(proton, "proton")))
                 {
-                    Fail("Choose an installed Proton directory containing the `proton` executable.");
+                    Fail(Localization.T("status.choose_proton_dir"));
                     return;
                 }
                 proton = LinuxProcess.Canonical(proton) ?? IOPath.GetFullPath(proton).TrimEnd('/');
@@ -545,7 +545,7 @@ public sealed class AddGameDialog : Window
                     }
                     else
                     {
-                        Fail($"A profile for this prefix already uses a different Proton ({same.ProtonDir}); select it or choose another prefix.");
+                        Fail(Localization.F("add_game.err.proton_conflict", ("proton", same.ProtonDir)));
                         return;
                     }
                 }
@@ -593,12 +593,12 @@ public sealed class AddGameDialog : Window
         error = "";
         if (path.Length == 0 || !IOPath.IsPathRooted(path) || !File.Exists(path))
         {
-            error = "must be an existing absolute file path.";
+            error = Localization.T("add_game.err.exe_abs");
             return false;
         }
         if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
         {
-            error = "must point to a Windows .exe file.";
+            error = Localization.T("add_game.err.exe_ext");
             return false;
         }
         path = IOPath.GetFullPath(path);
@@ -617,13 +617,13 @@ public sealed class AddGameDialog : Window
         error = "";
         if (string.IsNullOrWhiteSpace(prefix) || !IOPath.IsPathRooted(prefix) || !Directory.Exists(prefix))
         {
-            error = "Existing prefix must be an existing absolute directory.";
+            error = Localization.T("add_game.err.prefix_abs");
             return false;
         }
         var rootFull = LinuxProcess.Canonical(prefix);
         if (rootFull is null)
         {
-            error = "Existing prefix directory could not be resolved.";
+            error = Localization.T("add_game.err.prefix_resolve");
             return false;
         }
 
@@ -641,7 +641,7 @@ public sealed class AddGameDialog : Window
                 var resolved = target is null ? null : LinuxProcess.Canonical(target);
                 if (!string.Equals(resolved, rootFull, StringComparison.Ordinal))
                 {
-                    error = "Prefix contains an inner pfx pointing elsewhere; select the actual pfx directory.";
+                    error = Localization.T("add_game.err.prefix_inner_pfx");
                     return false;
                 }
             }
@@ -660,7 +660,7 @@ public sealed class AddGameDialog : Window
             return true;
         }
 
-        error = "Existing prefix must contain drive_c and system.reg (or a pfx subdirectory with them).";
+        error = Localization.T("add_game.err.prefix_missing_files");
         return false;
     }
 }

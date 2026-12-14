@@ -18,4 +18,5 @@ namespace FlingLauncher.Services;
 [JsonSerializable(typeof(CliDownloadResponse))]
 [JsonSerializable(typeof(CliRunResponse))]
 [JsonSerializable(typeof(CliDeleteResponse))]
+[JsonSerializable(typeof(Dictionary<string, string>))]
 internal partial class FlingJsonContext : JsonSerializerContext;

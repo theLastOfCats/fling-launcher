@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using FlingLauncher.Services;
 
 namespace FlingLauncher.Views;
 
@@ -38,7 +39,7 @@ public sealed class ConfirmDialog : Window
         var footer = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(20, 12) };
         BindResource(footer, Border.BackgroundProperty, "ThemeTopBarBrush");
         BindResource(footer, Border.BorderBrushProperty, "ThemeBorderBrush");
-        var cancel = new Button { Content = "Cancel", IsCancel = true };
+        var cancel = new Button { Content = Localization.T("confirm.cancel"), IsCancel = true };
         var confirm = new Button { Content = confirmLabel, IsDefault = true, Classes = { "primary" } };
         cancel.Click += (_, _) => Close(false);
         confirm.Click += (_, _) => Close(true);
@@ -63,9 +64,9 @@ public sealed class ConfirmDialog : Window
         target.Bind(property, this.GetResourceObservable(key));
 
     public static async Task<bool> AskAsync(Window owner, string title, string message,
-        string confirmLabel = "Continue")
+        string? confirmLabel = null)
     {
-        var dialog = new ConfirmDialog(title, message, confirmLabel);
+        var dialog = new ConfirmDialog(title, message, confirmLabel ?? Localization.T("confirm.continue"));
         return await dialog.ShowDialog<bool>(owner);
     }
 }

@@ -6,6 +6,6 @@
   "publish": {
     "tags": ["trainers", "proton", "single-player"],
     "description": "Find, verify, and run FLiNG standalone trainers alongside offline single-player Steam games on SteamOS.",
-    "image": "https://raw.githubusercontent.com/theLastOfCats/fling-launcher/master/packaging/fling-launcher.svg"
+    "image": "https://raw.githubusercontent.com/theLastOfCats/fling-launcher/master/packaging/fling-launcher-256.png"
   }
 }

@@ -129,6 +129,14 @@ dotnet publish FlingLauncher/FlingLauncher.csproj -c Release -r linux-x64
 dotnet publish FlingLauncher.Cli/FlingLauncher.Cli.csproj -c Release -r linux-x64
 ```
 
+## Translations (i18n)
+
+UI strings for both the desktop app and the SteamOS Decky plugin live in shared flat JSON files under [`locales/`](locales/) (`locales/en.json` is the source language, `locales/ru.json` is Russian). JSON files are embedded into `FlingLauncher.Core` at compile time (100% NativeAOT, zero satellite DLLs) and imported directly by `decky-plugin`.
+
+To add or update a translation:
+- **Via GitHub PR:** copy `locales/en.json` to `locales/<code>.json` (e.g. `locales/de.json` or `locales/zh-cn.json`), translate the values while preserving `{placeholder}` tokens, and run `dotnet test` (the test suite verifies key parity and placeholder integrity across all locales).
+- **Via Hosted Weblate / Crowdin:** point the project at `locales/*.json` with base file `locales/en.json` (JSON format).
+
 ## File Locations
 
 - **Linux (XDG):**

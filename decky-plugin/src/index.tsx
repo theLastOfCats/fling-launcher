@@ -10,6 +10,7 @@ import {
   staticClasses,
 } from "@decky/ui";
 import { useCallback, useEffect, useState } from "react";
+import { t, tf } from "./i18n";
 
 interface PrefixInfo {
   path: string;
@@ -103,16 +104,20 @@ function Content() {
   const handleLoadReleases = async (slug: string) => {
     setSelectedSlug(slug);
     setBusy(true);
-    setMessage("Fetching releases…");
+    setMessage(t("decky.msg.fetching_releases"));
     try {
       const res = await getReleases(slug);
       if (!res.ok) {
-        setMessage(res.error ?? "Could not load releases.");
+        setMessage(res.error ?? t("decky.msg.no_zip"));
         return;
       }
       const list = res.releases ?? [];
       setReleases(list);
-      setMessage(list.length > 0 ? `${list.length} standalone ZIP release(s) found.` : "No standalone ZIP found.");
+      setMessage(
+        list.length > 0
+          ? tf("decky.msg.releases_found", { count: list.length })
+          : t("decky.msg.no_zip")
+      );
     } finally {
       setBusy(false);
     }
@@ -121,18 +126,18 @@ function Content() {
   const handleSearch = async () => {
     if (!appId) return;
     setBusy(true);
-    setMessage("Searching FLiNG catalogue…");
+    setMessage(t("decky.msg.searching"));
     try {
       const res = await searchFling(appId, "");
       if (!res.ok) {
-        setMessage(res.error ?? "Search failed.");
+        setMessage(res.error ?? t("decky.msg.no_match"));
         return;
       }
       const found = res.matches ?? [];
       setMatches(found);
       if (found.length === 0) {
         setReleases([]);
-        setMessage("No FLiNG trainer matched this game.");
+        setMessage(t("decky.msg.no_match"));
         return;
       }
       await handleLoadReleases(found[0].slug);
@@ -144,15 +149,16 @@ function Content() {
   const handleDownload = async (release: ReleaseItem) => {
     if (!appId) return;
     setBusy(true);
-    setMessage(`Downloading ${release.label}…`);
+    setMessage(tf("decky.msg.downloading", { label: release.label }));
     try {
       const res = await downloadTrainer(appId, release.download_url, release.page_url, release.label);
       if (!res.ok) {
         setMessage(res.error ?? "Download failed.");
         return;
       }
-      toaster.toast({ title: "FLiNG Launcher", body: `Downloaded ${release.label}` });
-      setMessage(`Downloaded ${release.label}.`);
+      const doneText = tf("decky.msg.downloaded", { label: release.label });
+      toaster.toast({ title: t("app.name"), body: doneText });
+      setMessage(doneText);
       await refreshStatus();
     } finally {
       setBusy(false);
@@ -163,15 +169,14 @@ function Content() {
     if (!appId || !status?.prefix) return;
     showModal(
       <ConfirmModal
-        strTitle="Run FLiNG trainer"
-        strDescription={
-          `Game: ${status.name}\n` +
-          `Trainer: ${item.label}\n` +
-          `Source: ${item.download_url}\n` +
-          `Prefix: ${status.prefix.path}\n\n` +
-          "Proton is not a security sandbox. Run this trainer inside the live game session?"
-        }
-        strOKButtonText="Run trainer"
+        strTitle={t("decky.modal.run_title")}
+        strDescription={tf("decky.modal.run_body", {
+          game: status.name ?? `App ${appId}`,
+          label: item.label,
+          source: item.download_url,
+          prefix: status.prefix.path,
+        })}
+        strOKButtonText={t("decky.run")}
         onOK={async () => {
           setBusy(true);
           try {
@@ -180,11 +185,12 @@ function Content() {
               setMessage(res.error ?? "Could not start trainer.");
               return;
             }
+            const pid = res.pid ?? 0;
             toaster.toast({
-              title: "FLiNG Launcher",
-              body: `Trainer started (pid ${res.pid}). Switch window via Steam button.`,
+              title: t("app.name"),
+              body: tf("decky.msg.started_toast", { pid }),
             });
-            setMessage(`Trainer started (pid ${res.pid}).`);
+            setMessage(tf("decky.msg.started", { pid }));
           } finally {
             setBusy(false);
           }
@@ -197,9 +203,9 @@ function Content() {
     if (!appId) return;
     showModal(
       <ConfirmModal
-        strTitle="Delete cached trainer"
-        strDescription={`Delete ${item.label} from disk?`}
-        strOKButtonText="Delete"
+        strTitle={t("decky.modal.delete_title")}
+        strDescription={tf("decky.modal.delete_body", { label: item.label })}
+        strOKButtonText={t("decky.delete")}
         onOK={async () => {
           setBusy(true);
           try {
@@ -208,7 +214,7 @@ function Content() {
               setMessage(res.error ?? "Delete failed.");
               return;
             }
-            setMessage(`Deleted ${item.label}.`);
+            setMessage(tf("decky.msg.deleted", { label: item.label }));
             await refreshStatus();
           } finally {
             setBusy(false);
@@ -220,9 +226,9 @@ function Content() {
 
   if (!appId) {
     return (
-      <PanelSection title="FLiNG Launcher">
+      <PanelSection title={t("app.name")}>
         <PanelSectionRow>
-          <div>Start an offline single-player Steam game, then open this panel to attach a trainer.</div>
+          <div>{t("decky.empty")}</div>
         </PanelSectionRow>
       </PanelSection>
     );
@@ -237,21 +243,22 @@ function Content() {
         <PanelSectionRow>
           <div>
             <div>
-              <strong>Game:</strong> {status?.running ? "Running in prefix" : "Not detected yet"}
+              <strong>{t("decky.game_label")}</strong>{" "}
+              {status?.running ? t("decky.game_running") : t("decky.game_not_detected")}
             </div>
             <div>
-              <strong>Prefix:</strong>{" "}
+              <strong>{t("decky.prefix_label")}</strong>{" "}
               {prefix?.ready
-                ? "Ready (.NET 4.8 & VC++ 2022)"
+                ? t("decky.prefix_ready")
                 : prefix?.missing?.length
-                ? `Missing ${prefix.missing.join(", ")} — prepare in Desktop Mode`
-                : prefix?.unknown_reason ?? "Checking…"}
+                ? tf("decky.prefix_missing", { items: prefix.missing.join(", ") })
+                : prefix?.unknown_reason ?? t("decky.prefix_checking")}
             </div>
           </div>
         </PanelSectionRow>
         <PanelSectionRow>
           <ButtonItem layout="below" disabled={busy} onClick={() => void refreshStatus()}>
-            Refresh status
+            {t("decky.refresh")}
           </ButtonItem>
         </PanelSectionRow>
         {message && (
@@ -261,10 +268,10 @@ function Content() {
         )}
       </PanelSection>
 
-      <PanelSection title="Downloaded trainers">
+      <PanelSection title={t("decky.downloaded.heading")}>
         {downloaded.length === 0 ? (
           <PanelSectionRow>
-            <div style={{ fontSize: "12px", opacity: 0.8 }}>No downloaded trainer for this game yet.</div>
+            <div style={{ fontSize: "12px", opacity: 0.8 }}>{t("decky.downloaded.empty")}</div>
           </PanelSectionRow>
         ) : (
           downloaded.map((item) => (
@@ -275,26 +282,26 @@ function Content() {
                 disabled={busy || !status?.running || !prefix?.ready}
                 onClick={() => handleRun(item)}
               >
-                Run trainer
+                {t("decky.run")}
               </ButtonItem>
               <ButtonItem layout="below" disabled={busy} onClick={() => handleDelete(item)}>
-                Delete
+                {t("decky.delete")}
               </ButtonItem>
             </PanelSectionRow>
           ))
         )}
       </PanelSection>
 
-      <PanelSection title="Find on FLiNG">
+      <PanelSection title={t("decky.find.heading")}>
         <PanelSectionRow>
           <ButtonItem layout="below" disabled={busy} onClick={() => void handleSearch()}>
-            Search FLiNG
+            {t("decky.search")}
           </ButtonItem>
         </PanelSectionRow>
         {matches.length > 1 && (
           <PanelSectionRow>
             <DropdownItem
-              label="Matched page"
+              label={t("decky.matched_page")}
               selectedOption={selectedSlug}
               rgOptions={matches.map((m) => ({ data: m.slug, label: m.title }))}
               onChange={(opt) => void handleLoadReleases(String(opt.data))}
@@ -304,7 +311,7 @@ function Content() {
         {releases.map((rel) => (
           <PanelSectionRow key={rel.download_url}>
             <ButtonItem layout="below" label={rel.label} disabled={busy} onClick={() => void handleDownload(rel)}>
-              Download
+              {t("decky.download")}
             </ButtonItem>
           </PanelSectionRow>
         ))}
@@ -318,10 +325,9 @@ export default definePlugin(() => ({
   titleView: <div className={staticClasses.Title}>FLiNG Launcher</div>,
   content: <Content />,
   icon: (
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
-      <line x1="12" y1="3" x2="12" y2="21" />
-      <line x1="3" y1="12" x2="21" y2="12" />
-      <circle cx="12" cy="12" r="5" />
+    <svg viewBox="0 0 160 124" width="20" height="16" fill="currentColor">
+      <path d="M 0,0 L 88,0 L 76,24 L 26,24 L 26,52 L 70,52 L 60,76 L 26,76 L 26,124 L 0,124 Z" />
+      <path d="M 82,30 L 108,30 L 108,100 L 158,100 L 144,124 L 82,124 Z M 118,0 L 160,0 L 160,42 L 145,42 L 145,25 L 126,44 L 116,34 L 135,15 L 118,15 Z" />
     </svg>
   ),
 }));

@@ -17,6 +17,7 @@ namespace FlingLauncher.Views;
 public partial class MainWindow : Window
 {
     enum FlowStep { Trainer, Prefix, Game, Launch }
+    enum PrimaryActionKind { Search, Download, RunTrainer }
 
     readonly HttpClient _http = TrainerDownload.CreateClient();
     readonly ProcessHost _processHost = new();
@@ -41,8 +42,9 @@ public partial class MainWindow : Window
     bool _prefixReady;
     bool _prefixNeedsFirstLaunch;
     bool _prefixCanPrepare;
-    string _prefixSummary = "Check runtimes";
+    string _prefixSummary = Localization.T("step.prefix.sub.check");
     FlowStep _activeStep = FlowStep.Trainer;
+    PrimaryActionKind _primaryActionKind = PrimaryActionKind.Search;
     string _theme = "dark";
     CancellationTokenSource? _waitCts;
 
@@ -57,15 +59,12 @@ public partial class MainWindow : Window
         DataContext = Model;
         if (OperatingSystem.IsWindows())
         {
-            AppSubtitle.Text = "Windows trainer workbench";
-            StepPrefixTitle.Text = "Runtimes";
-            PrefixSectionHeading.Text = "Windows runtimes";
-            PrefixPathLabel.Text = "Game folder";
             ProtonPathLabel.IsVisible = false;
             ProtonPath.IsVisible = false;
             PreparePrefixButton.IsVisible = false;
-            AutomationProperties.SetName(StepPrefixButton, "Step 2: Runtimes");
         }
+        ApplyStaticLocalization();
+        Localization.Current.LanguageChanged += OnLanguageChanged;
         ApplyTheme(UiTheme.Load(), save: false);
         Loaded += async (_, _) => await RefreshLibraryAsync();
         KeyDown += OnKeyDown;
@@ -77,7 +76,9 @@ public partial class MainWindow : Window
             if (child.Role != "Trainer") return;
             var tail = _processHost.Tail(child, 5);
             Dispatcher.UIThread.Post(() => SetStatus(
-                $"Trainer exited with code {code}." + (code == 0 || tail.Length == 0 ? "" : $" Log tail: {tail}"),
+                code == 0 || tail.Length == 0
+                    ? Localization.F("status.trainer_exited", ("code", code))
+                    : Localization.F("status.trainer_exited_tail", ("code", code), ("tail", tail)),
                 attention: code != 0));
         };
         _runningTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
@@ -92,15 +93,112 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         base.OnClosed(e);
+        Localization.Current.LanguageChanged -= OnLanguageChanged;
         _runningTimer.Stop();
         CancelGameWait();
         _http.Dispose();
     }
 
+    void ApplyStaticLocalization()
+    {
+        var isWin = OperatingSystem.IsWindows();
+        AppSubtitle.Text = Localization.T(isWin ? "app.subtitle.windows" : "app.subtitle.linux");
+
+        var nextLang = Localization.Current.NextLanguage;
+        LanguageToggleButton.Content = Localization.Current.ShortBadge;
+        var langTip = Localization.F("topbar.language.tooltip", ("next", nextLang.NativeName));
+        ToolTip.SetTip(LanguageToggleButton, langTip);
+        AutomationProperties.SetName(LanguageToggleButton, langTip);
+
+        var themeTip = Localization.T(_theme == "light" ? "topbar.theme.tooltip_dark" : "topbar.theme.tooltip_light");
+        ToolTip.SetTip(ThemeToggleButton, themeTip);
+        AutomationProperties.SetName(ThemeToggleButton, themeTip);
+
+        RefreshLibraryButton.Content = Localization.T("topbar.refresh_library");
+        AddGameButton.Content = Localization.T("topbar.add_game");
+
+        RailGamesHeading.Text = Localization.T("rail.games");
+        DiscoveryWarningsTitle.Text = Localization.T("warnings.title");
+        DismissWarningsButton.Content = Localization.T("warnings.dismiss");
+
+        FlingPageLabel.Text = Localization.T("header.fling_page");
+        var flingTip = Localization.T("header.fling_page.tooltip");
+        ToolTip.SetTip(SecondaryActionButton, flingTip);
+        AutomationProperties.SetName(SecondaryActionButton, flingTip);
+
+        StepTrainerTitle.Text = Localization.T("step.trainer.title");
+        AutomationProperties.SetName(StepTrainerButton, Localization.T("step.trainer.a11y"));
+        StepPrefixTitle.Text = Localization.T(isWin ? "step.prefix.title_windows" : "step.prefix.title");
+        AutomationProperties.SetName(StepPrefixButton, Localization.T(isWin ? "step.prefix.a11y_windows" : "step.prefix.a11y"));
+        StepGameTitle.Text = Localization.T("step.game.title");
+        AutomationProperties.SetName(StepGameButton, Localization.T("step.game.a11y"));
+        StepLaunchTitle.Text = Localization.T("step.launch.title");
+        AutomationProperties.SetName(StepLaunchButton, Localization.T("step.launch.a11y"));
+
+        TrainerHeading.Text = Localization.T("trainer.heading");
+        RefreshCatalogLabel.Text = Localization.T("trainer.refresh_catalog");
+        ToolTip.SetTip(RefreshCatalogButton, Localization.T("trainer.refresh_catalog.tooltip"));
+        SearchButton.Content = Localization.T("trainer.search.button");
+        MatchedPageLabel.Text = Localization.T("trainer.matched_page");
+        ReleasesEmpty.Text = Localization.T("trainer.releases.empty");
+        SelectedReleaseLabel.Text = Localization.T("trainer.selected_release");
+        DownloadStepButton.Content = Localization.T("trainer.download_button");
+        DownloadedHeading.Text = Localization.T("trainer.downloaded.heading");
+        DeleteAllDownloadedButton.Content = Localization.T("trainer.downloaded.delete_all");
+        DownloadedEmpty.Text = Localization.T("trainer.downloaded.empty");
+
+        PrefixSectionHeading.Text = Localization.T(isWin ? "prefix.heading_windows" : "prefix.heading");
+        PrefixPathLabel.Text = Localization.T(isWin ? "prefix.label.game_folder" : "prefix.label.prefix");
+        ProtonPathLabel.Text = Localization.T("prefix.label.proton");
+        PreparePrefixButton.Content = Localization.T(_busy ? "prefix.preparing_button" : "prefix.prepare_button");
+        PrefixNextStepButton.Content = Localization.T("prefix.continue_to_game");
+
+        GameSessionHeading.Text = Localization.T("game.heading");
+        RunningBadgeText.Text = Localization.T("game.running_badge");
+        CancelWaitButton.Content = Localization.T("game.cancel_wait");
+        GameNextStepButton.Content = Localization.T("game.continue_to_launch");
+
+        LaunchHeading.Text = Localization.T("launch.heading");
+        LaunchFixTrainer.Content = Localization.T("launch.fix.trainer");
+        LaunchFixPrefix.Content = Localization.T(isWin ? "launch.fix.prefix_windows" : "launch.fix.prefix");
+        LaunchFixGame.Content = Localization.T("launch.fix.game");
+
+        FooterShortcuts.Text = Localization.T("footer.shortcuts");
+    }
+
+    void OnToggleLanguage(object? sender, RoutedEventArgs e) =>
+        Localization.Current.CycleLanguage(save: true);
+
+    void OnLanguageChanged(string _)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            ApplyStaticLocalization();
+            UpdateRailHeader();
+            UpdateDiscoveryWarnings();
+            var sel = Model.Selected;
+            GameHeading.Text = sel?.Name ?? Localization.T("header.library");
+            GameSubheading.Text = sel is null
+                ? Localization.T("header.empty_subtitle")
+                : Localization.F(sel.Hidden ? "header.entry_subtitle_hidden" : "header.entry_subtitle", ("kind", sel.Kind));
+            SearchBox.PlaceholderText = sel is null
+                ? Localization.T("trainer.search.placeholder_empty")
+                : Localization.F("trainer.search.placeholder_game", ("game", sel.Name));
+            PopulatePrefixDetails(sel);
+            UpdateReleaseSelection();
+            // Refresh rail item templates so hidden badges and hide tooltips update immediately.
+            var keepSelected = Model.Selected;
+            _syncingRail = true;
+            Model.SetShowHidden(Model.ShowHidden);
+            GameRail.SelectedItem = keepSelected;
+            _syncingRail = false;
+        });
+    }
+
     async Task RefreshLibraryAsync()
     {
         if (_busy) return;
-        SetFooter("Reading library…");
+        SetFooter(Localization.T("status.reading_library"));
         var faugusTask = Task.Run(() => FaugusImport.ReadRows());
         var steamRoot = SteamDiscovery.DefaultSteamRoot();
         var steamTask = Task.Run(() => SteamDiscovery.Discover(steamRoot));
@@ -136,7 +234,7 @@ public partial class MainWindow : Window
         if (libraryError is not null)
             SetFooter(libraryError, attention: true);
         else
-            SetFooter($"{Model.RailRows.Count} games loaded.");
+            SetFooter(Localization.F("status.games_loaded", ("count", Model.RailRows.Count)));
     }
 
     void UpdateDiscoveryWarnings()
@@ -152,7 +250,7 @@ public partial class MainWindow : Window
         else
         {
             DiscoveryWarningsText.Text = string.Join("\n", warnings.Take(6))
-                + (warnings.Count > 6 ? $"\n… and {warnings.Count - 6} more." : "");
+                + (warnings.Count > 6 ? "\n" + Localization.F("warnings.more", ("count", warnings.Count - 6)) : "");
             DiscoveryWarningsBanner.IsVisible = true;
         }
     }
@@ -229,19 +327,19 @@ public partial class MainWindow : Window
             attention: false,
             current: _activeStep == FlowStep.Trainer);
         StepTrainerSub.Text = sel is null
-            ? "Select a game"
+            ? Localization.T("step.trainer.sub.select_game")
             : hasTrainer
-                ? (_selectedRelease?.Label ?? "Ready")
+                ? (_selectedRelease?.Label ?? Localization.T("step.trainer.sub.ready"))
                 : _selectedRelease is not null
-                    ? "Ready to download"
-                    : "Find & download";
+                    ? Localization.T("step.trainer.sub.ready_to_download")
+                    : Localization.T("step.trainer.sub.find_download");
 
         // Step 2: Prefix
         SetStepDot(StepPrefixDot, StepPrefixNum, StepPrefixCheck,
             ok: _prefixReady,
             attention: sel is not null && !_prefixReady,
             current: _activeStep == FlowStep.Prefix);
-        StepPrefixSub.Text = sel is null ? "Check runtimes" : _prefixSummary;
+        StepPrefixSub.Text = sel is null ? Localization.T("step.prefix.sub.check") : _prefixSummary;
 
         // Step 3: Game
         SetStepDot(StepGameDot, StepGameNum, StepGameCheck,
@@ -249,12 +347,12 @@ public partial class MainWindow : Window
             attention: false,
             current: _activeStep == FlowStep.Game || _waitingForGame);
         StepGameSub.Text = sel is null
-            ? "Not running"
+            ? Localization.T("step.game.sub.not_running")
             : _selectedRunning
-                ? "Running"
+                ? Localization.T("step.game.sub.running")
                 : _waitingForGame
-                    ? "Waiting…"
-                    : "Not running";
+                    ? Localization.T("step.game.sub.waiting")
+                    : Localization.T("step.game.sub.not_running");
 
         // Step 4: Run trainer
         SetStepDot(StepLaunchDot, StepLaunchNum, StepLaunchCheck,
@@ -262,16 +360,16 @@ public partial class MainWindow : Window
             attention: false,
             current: _activeStep == FlowStep.Launch);
         StepLaunchSub.Text = sel is null
-            ? "Attach to game"
+            ? Localization.T("step.launch.sub.attach")
             : allReady
-                ? "Ready to run"
+                ? Localization.T("step.launch.sub.ready")
                 : !hasTrainer
-                    ? "Download trainer"
+                    ? Localization.T("step.launch.sub.download")
                     : _prefixNeedsFirstLaunch
-                        ? "Launch game once"
+                        ? Localization.T("step.launch.sub.launch_once")
                         : !_prefixReady
-                            ? "Prepare prefix"
-                            : "Start game first";
+                            ? Localization.T("step.launch.sub.prepare")
+                            : Localization.T("step.launch.sub.start_first");
 
         // Step 1 inline download bar
         DownloadBar.IsVisible = sel is not null && _selectedRelease is not null && !hasTrainer;
@@ -285,38 +383,38 @@ public partial class MainWindow : Window
         RunningBadge.IsVisible = _selectedRunning;
         GameNextStepButton.IsVisible = sel is not null && _selectedRunning && hasTrainer && _prefixReady;
         GameStepDescription.Text = sel is null
-            ? "Select a game on the left to launch it."
+            ? Localization.T("game.desc.select")
             : _selectedRunning
-                ? $"{sel.Name} is running in its prefix and ready for a trainer."
+                ? Localization.F("game.desc.running", ("game", sel.Name))
                 : _waitingForGame
-                    ? $"Waiting for {sel.Name} to appear in its prefix…"
+                    ? Localization.F("game.desc.waiting", ("game", sel.Name))
                     : _prefixNeedsFirstLaunch
-                        ? $"Launch {sel.Name} once in Steam with Proton so its prefix is created, then close Steam and open Step 2 (Prefix)."
-                        : $"Start {sel.Name} so its Wine session is active before attaching a trainer.";
+                        ? Localization.F("game.desc.first_launch", ("game", sel.Name))
+                        : Localization.F(OperatingSystem.IsWindows() ? "game.desc.start_windows" : "game.desc.start", ("game", sel.Name));
 
         // Step 4 readiness checklist
         LaunchCheckTrainer.Text = hasTrainer
-            ? $"Trainer ready: {_selectedRelease?.Label}"
+            ? Localization.F("launch.check.trainer_ready", ("label", _selectedRelease?.Label))
             : _selectedRelease is not null
-                ? $"Selected release not downloaded yet: {_selectedRelease.Label}"
-                : "No trainer downloaded for this game yet.";
+                ? Localization.F("launch.check.trainer_not_downloaded", ("label", _selectedRelease.Label))
+                : Localization.T("launch.check.trainer_none");
         LaunchCheckTrainer.Classes.Set("ok", hasTrainer);
         LaunchCheckTrainer.Classes.Set("muted", !hasTrainer);
         LaunchFixTrainer.IsVisible = sel is not null && !hasTrainer;
 
         LaunchCheckPrefix.Text = _prefixReady
-            ? "Prefix ready: .NET 4.8 and VC++ 2022 present."
-            : $"Prefix not ready: {_prefixSummary}.";
+            ? Localization.T(OperatingSystem.IsWindows() ? "launch.check.prefix_ready_windows" : "launch.check.prefix_ready")
+            : Localization.F("launch.check.prefix_not_ready", ("summary", _prefixSummary));
         LaunchCheckPrefix.Classes.Set("ok", _prefixReady);
         LaunchCheckPrefix.Classes.Set("attention", sel is not null && !_prefixReady);
         LaunchCheckPrefix.Classes.Set("muted", sel is null);
         LaunchFixPrefix.IsVisible = sel is not null && !_prefixReady;
 
         LaunchCheckGame.Text = _selectedRunning
-            ? $"{sel?.Name ?? "Game"} is running in its prefix."
+            ? Localization.F(OperatingSystem.IsWindows() ? "launch.check.game_running_windows" : "launch.check.game_running", ("game", sel?.Name ?? Localization.T("step.game.title")))
             : _waitingForGame
-                ? $"Waiting for {sel?.Name ?? "game"} to appear in its prefix…"
-                : "Game is not running in its prefix yet.";
+                ? Localization.F("launch.check.game_waiting", ("game", sel?.Name ?? Localization.T("step.game.title")))
+                : Localization.T(OperatingSystem.IsWindows() ? "launch.check.game_not_running_windows" : "launch.check.game_not_running");
         LaunchCheckGame.Classes.Set("ok", _selectedRunning);
         LaunchCheckGame.Classes.Set("muted", !_selectedRunning);
         LaunchFixGame.IsVisible = sel is not null && !_selectedRunning;
@@ -337,7 +435,7 @@ public partial class MainWindow : Window
         if (_busy) return;
         if (Model.Selected is not { } game)
         {
-            SetStatus("Select a game first.", attention: true);
+            SetStatus(Localization.T("status.select_game_first"), attention: true);
             return;
         }
         var query = string.IsNullOrWhiteSpace(Model.SearchText) ? game.Name : Model.SearchText;
@@ -350,7 +448,7 @@ public partial class MainWindow : Window
                 WorkProgress.IsVisible = true;
                 try
                 {
-                    SetStatus(refreshCatalog ? "Refreshing FLiNG catalogue…" : "Loading FLiNG catalogue…");
+                    SetStatus(Localization.T(refreshCatalog ? "status.catalog_refreshing" : "status.catalog_loading"));
                     _catalog = await Task.Run(async () =>
                     {
                         var html = await TrainerDownload.FetchTextBoundedAsync(
@@ -373,7 +471,7 @@ public partial class MainWindow : Window
             {
                 Model.CatalogMatches.Clear();
                 CatalogMatchRow.IsVisible = false;
-                SetStatus($"No FLiNG trainer matches “{query}”. Refine the search or open the FLiNG page.");
+                SetStatus(Localization.F("status.no_matches", ("query", query)));
                 return;
             }
             var generation = Model.NextGeneration();
@@ -387,7 +485,7 @@ public partial class MainWindow : Window
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException
             or FlingCatalog.CatalogFormatException or TrainerDownload.DownloadException or InvalidOperationException)
         {
-            SetStatus($"{e.Message} Open the FLiNG page to download manually.", attention: true);
+            SetStatus(Localization.F("status.open_fling_manual", ("error", e.Message)), attention: true);
         }
     }
 
@@ -396,7 +494,7 @@ public partial class MainWindow : Window
         WorkProgress.IsVisible = true;
         try
         {
-            SetStatus($"Fetching releases for {chosen.Title}…");
+            SetStatus(Localization.F("status.fetching_releases", ("title", chosen.Title)));
             var pageUrl = chosen.PageUrl;
             var body = await Task.Run(async () =>
             {
@@ -426,14 +524,14 @@ public partial class MainWindow : Window
                 UpdateSectionHints();
                 UpdateReleaseSelection();
                 SetStatus(releases.Count == 0
-                    ? $"No standalone ZIP found for {chosen.Title}. Open the FLiNG page for other formats."
-                    : $"{releases.Count} releases for {chosen.Title}; latest: {_selectedRelease?.Label}.");
+                    ? Localization.F("status.no_standalone_zip_for", ("title", chosen.Title))
+                    : Localization.F("status.releases_found", ("count", releases.Count), ("title", chosen.Title), ("latest", _selectedRelease?.Label)));
             });
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException
             or TrainerDownload.DownloadException or InvalidOperationException)
         {
-            SetStatus($"{e.Message} Open the FLiNG page to download manually.", attention: true);
+            SetStatus(Localization.F("status.open_fling_manual", ("error", e.Message)), attention: true);
         }
         finally
         {
@@ -446,14 +544,14 @@ public partial class MainWindow : Window
         if (_busy) return;
         if (Model.Selected is not { } game || _selectedRelease is not { } release)
         {
-            SetStatus("Search and select a release first.", attention: true);
+            SetStatus(Localization.T("status.search_select_first"), attention: true);
             return;
         }
         var dir = TrainerDownload.TrainerDir(game.Key, release.DownloadUrl);
         if (TrainerDownload.TryReadRunnable(game.Key, dir, out _, out _, out _))
         {
             _downloadedTrainerDir = dir;
-            SetStatus($"Already downloaded: {release.Label}.");
+            SetStatus(Localization.F("status.already_downloaded", ("label", release.Label)));
             UpdatePrimaryAction();
             SetActiveStep(RecommendedStep());
             return;
@@ -461,11 +559,11 @@ public partial class MainWindow : Window
         _busy = true;
         WorkProgress.IsVisible = true;
         UpdateActionButtons();
-        SetStatus($"Downloading {release.Label}…");
+        SetStatus(Localization.F("status.downloading", ("label", release.Label)));
         try
         {
             _downloadedTrainerDir = await Task.Run(() => TrainerDownload.DownloadAsync(_http, release, game.Key));
-            SetStatus($"Downloaded {release.Label}.");
+            SetStatus(Localization.F("status.downloaded", ("label", release.Label)));
             if (Model.Selected?.Key == game.Key)
             {
                 _syncingDownloaded = true;
@@ -480,10 +578,9 @@ public partial class MainWindow : Window
         }
         catch (Exception e) when (e is TrainerDownload.DownloadException or IOException or InvalidDataException)
         {
-            var hint = e is TrainerDownload.DownloadException de && de.PageUrl is not null
-                ? " Open the FLiNG page to download manually."
-                : "";
-            SetStatus($"{e.Message}{hint}", attention: true);
+            SetStatus(e is TrainerDownload.DownloadException de && de.PageUrl is not null
+                ? Localization.F("status.open_fling_manual", ("error", e.Message))
+                : e.Message, attention: true);
         }
         finally
         {
@@ -502,7 +599,7 @@ public partial class MainWindow : Window
         if (Model.Selected is not { } row) return;
         if (_downloadedTrainerDir is null || _selectedRelease is null)
         {
-            SetStatus("Download a trainer first.", attention: true);
+            SetStatus(Localization.T("status.download_trainer_first"), attention: true);
             return;
         }
         var trainerDir = _downloadedTrainerDir;
@@ -520,7 +617,7 @@ public partial class MainWindow : Window
             var resolved = await Task.Run(() => ResolveRowTarget(row));
             if (!resolved.Ok || resolved.Target is null)
             {
-                SetStatus(resolved.Error.Length > 0 ? resolved.Error : "Start the selected game in this prefix.",
+                SetStatus(resolved.Error.Length > 0 ? resolved.Error : Localization.T("status.start_game_in_prefix"),
                     attention: true);
                 return;
             }
@@ -529,28 +626,36 @@ public partial class MainWindow : Window
                 : ProtonRuntime.ReadRuntimeStatus(resolved.Target.PrefixCanonical);
             if (runtime.Unknown)
             {
-                SetStatus(runtime.UnknownReason ?? "Registry unreadable; cannot verify runtimes.", attention: true);
+                SetStatus(runtime.UnknownReason ?? Localization.T("status.registry_unreadable"), attention: true);
                 return;
             }
             if (!runtime.Ready)
             {
                 SetStatus(OperatingSystem.IsWindows()
-                        ? $"System is missing {string.Join(", ", runtime.Missing)}. Install the missing Microsoft redistributable first."
-                        : $"Prefix is missing {string.Join(", ", runtime.Missing)}. Use Prepare prefix first.",
+                        ? Localization.F("status.missing_windows", ("items", string.Join(", ", runtime.Missing)))
+                        : Localization.F("status.missing_prefix", ("items", string.Join(", ", runtime.Missing))),
                     attention: true);
                 return;
             }
-            var sandboxNote = OperatingSystem.IsWindows()
-                ? "Trainers run natively as Windows executables (not sandboxed). Run this trainer?"
-                : "Proton is not a security sandbox. Run this trainer?";
-            var targetLabel = OperatingSystem.IsWindows() ? "Game folder" : "Prefix";
-            var confirmed = await ConfirmDialog.AskAsync(this, "Run trainer",
-                $"Game: {row.Name}\nTrainer: {trainerExe}\nSource: {selectedRelease.DownloadUrl}\n" +
-                $"{targetLabel}: {resolved.Target.PrefixCanonical}\n\n{sandboxNote}",
-                "Run trainer");
+            var sandboxNote = Localization.T(OperatingSystem.IsWindows()
+                ? "confirm.run.sandbox_windows"
+                : "confirm.run.sandbox_linux");
+            var targetLabel = Localization.T(OperatingSystem.IsWindows()
+                ? "prefix.label.game_folder"
+                : "prefix.label.prefix");
+            var confirmed = await ConfirmDialog.AskAsync(this,
+                Localization.T("confirm.run.title"),
+                Localization.F("confirm.run.body",
+                    ("game", row.Name),
+                    ("trainer", trainerExe),
+                    ("source", selectedRelease.DownloadUrl),
+                    ("targetLabel", targetLabel),
+                    ("target", resolved.Target.PrefixCanonical),
+                    ("sandboxNote", sandboxNote)),
+                Localization.T("confirm.run.button"));
             if (!confirmed)
             {
-                SetStatus("Trainer launch cancelled.");
+                SetStatus(Localization.T("status.trainer_cancelled"));
                 return;
             }
 
@@ -566,7 +671,7 @@ public partial class MainWindow : Window
             var rechecked = await Task.Run(() => ResolveRowTarget(row));
             if (!rechecked.Ok || rechecked.Target is null)
             {
-                SetStatus(rechecked.Error.Length > 0 ? rechecked.Error : "The game session vanished before launch.",
+                SetStatus(rechecked.Error.Length > 0 ? rechecked.Error : Localization.T("status.session_vanished"),
                     attention: true);
                 return;
             }
@@ -574,7 +679,7 @@ public partial class MainWindow : Window
                 || rechecked.Target.WineserverPid != resolved.Target.WineserverPid
                 || rechecked.Target.ProtonDir != resolved.Target.ProtonDir)
             {
-                SetStatus("The running game session changed while awaiting confirmation; click Run trainer again.",
+                SetStatus(Localization.T("status.session_changed"),
                     attention: true);
                 return;
             }
@@ -584,8 +689,8 @@ public partial class MainWindow : Window
             if (!recheckedRuntime.Ready)
             {
                 SetStatus(recheckedRuntime.Unknown
-                    ? (recheckedRuntime.UnknownReason ?? "Registry unreadable; cannot verify runtimes.")
-                    : $"Missing runtimes: {string.Join(", ", recheckedRuntime.Missing)}.",
+                    ? (recheckedRuntime.UnknownReason ?? Localization.T("status.registry_unreadable"))
+                    : Localization.F("status.missing_runtimes", ("items", string.Join(", ", recheckedRuntime.Missing))),
                     attention: true);
                 return;
             }
@@ -605,7 +710,7 @@ public partial class MainWindow : Window
                 spec = GameLaunch.LocalTrainerCommand(trainerExe, rechecked.Profile!, rechecked.GameCwd);
             }
             var child = _processHost.Start(spec, role: "Trainer");
-            SetStatus($"Trainer process started (pid {child.Process.Id}).");
+            SetStatus(Localization.F("status.trainer_started", ("pid", child.Process.Id)));
         }
         catch (Exception e) when (e is RunningTargetResolver.ResolutionException or TrainerDownload.DownloadException
             or InvalidOperationException or Win32Exception or IOException)
@@ -634,7 +739,7 @@ public partial class MainWindow : Window
                 {
                     var game = _steamGames?.FirstOrDefault(g => g.AppId == steamId.AppId);
                     if (game is null)
-                        return new(false, "Steam entry no longer discovered; refresh the library.", null, null, null, null);
+                        return new(false, Localization.T("status.steam_not_discovered"), null, null, null, null);
                     var target = OperatingSystem.IsWindows()
                         ? RunningTargetResolver.ResolveWindowsSteam(game)
                         : RunningTargetResolver.ResolveSteam(game);
@@ -644,7 +749,7 @@ public partial class MainWindow : Window
                 {
                     var game = _store.LocalGames.FirstOrDefault(g => g.Id == localId.Id);
                     if (game is null)
-                        return new(false, "Local game entry not found; refresh the library.", null, null, null, null);
+                        return new(false, Localization.T("status.local_not_found"), null, null, null, null);
                     if (OperatingSystem.IsWindows())
                     {
                         var winTarget = RunningTargetResolver.ResolveWindowsLocal(game);
@@ -652,17 +757,17 @@ public partial class MainWindow : Window
                     }
                     var profile = _store.Profiles.FirstOrDefault(p => p.Id == game.ProfileId);
                     if (profile is null)
-                        return new(false, "No runtime profile assigned; choose one under Add game.", null, null, null, null);
+                        return new(false, Localization.T("status.no_profile"), null, null, null, null);
                     var target = RunningTargetResolver.ResolveLocal(game, profile);
                     return new(true, "", target, null, profile, IOPath.GetDirectoryName(game.GameExe));
                 }
                 case GameId.Faugus faugus:
                 {
                     if (string.IsNullOrWhiteSpace(faugus.Prefix) || !Directory.Exists(faugus.Prefix))
-                        return new(false, "Faugus entry has no usable prefix; check Faugus settings.", null, null, null, null);
+                        return new(false, Localization.T("status.faugus_no_prefix"), null, null, null, null);
                     var proton = ResolveFaugusProton(faugus.Prefix) ?? "";
                     if (proton.Length == 0)
-                        return new(false, "Could not determine the Proton build from this Faugus prefix's config_info.", null, null, null, null);
+                        return new(false, Localization.T("status.faugus_no_proton"), null, null, null, null);
                     var game = new LocalGame
                     {
                         Id = Guid.NewGuid(), Name = faugus.Title, GameExe = faugus.Path, ProfileId = Guid.Empty,
@@ -684,7 +789,7 @@ public partial class MainWindow : Window
         {
             return new(false, e.Message, null, null, null, null);
         }
-        return new(false, "Unsupported game entry.", null, null, null, null);
+        return new(false, Localization.T("status.unsupported_game"), null, null, null, null);
     }
 
     // ---- Start game ----
@@ -715,21 +820,21 @@ public partial class MainWindow : Window
                 case GameId.Local localId:
                 {
                     var game = _store.LocalGames.FirstOrDefault(g => g.Id == localId.Id)
-                        ?? throw new InvalidOperationException("Local game entry not found; refresh the library.");
+                        ?? throw new InvalidOperationException(Localization.T("status.local_not_found"));
                     if (OperatingSystem.IsWindows())
                     {
                         if (!File.Exists(game.GameExe))
-                            throw new InvalidOperationException($"Game executable not found: {game.GameExe}");
+                            throw new InvalidOperationException(Localization.F("status.exe_not_found", ("path", game.GameExe)));
                         spec = GameLaunch.WindowsGameCommand(game);
                         break;
                     }
                     var profile = _store.Profiles.FirstOrDefault(p => p.Id == game.ProfileId)
-                        ?? throw new InvalidOperationException("No runtime profile assigned; choose one under Add game.");
+                        ?? throw new InvalidOperationException(Localization.T("status.no_profile"));
                     if (string.IsNullOrWhiteSpace(profile.ProtonDir)
                         || !File.Exists(IOPath.Combine(profile.ProtonDir, "proton")))
-                        throw new InvalidOperationException("The game's profile has no installed Proton runner; edit the profile under Add game.");
+                        throw new InvalidOperationException(Localization.T("status.no_proton_runner"));
                     if (!Directory.Exists(profile.PrefixRoot))
-                        throw new InvalidOperationException("The game's prefix is not present; use Prepare prefix first.");
+                        throw new InvalidOperationException(Localization.T("status.prefix_not_present"));
                     spec = GameLaunch.LocalGameCommand(game, profile);
                     break;
                 }
@@ -737,7 +842,7 @@ public partial class MainWindow : Window
                     spec = GameLaunch.FaugusOpenCommand(faugus.GameId);
                     break;
                 default:
-                    throw new InvalidOperationException("Unsupported game entry.");
+                    throw new InvalidOperationException(Localization.T("status.unsupported_game"));
             }
             _processHost.Start(spec, role: "Game");
             CancelGameWait();
@@ -748,7 +853,7 @@ public partial class MainWindow : Window
             CancelWaitButton.IsVisible = true;
             WorkProgress.IsVisible = true;
             UpdateFlowUi();
-            SetStatus($"Waiting for {row.Name} to appear in its prefix…");
+            SetStatus(Localization.F("status.waiting_for_game", ("game", row.Name)));
 
             var result = await Task.Run(async () =>
             {
@@ -761,8 +866,8 @@ public partial class MainWindow : Window
                     catch (OperationCanceledException) { break; }
                 }
                 return token.IsCancellationRequested
-                    ? new RowTarget(false, "Stopped waiting for the game.", null, null, null, null)
-                    : new RowTarget(false, "The game did not appear in this prefix within 120 seconds.", null, null, null, null);
+                    ? new RowTarget(false, Localization.T("status.stopped_waiting"), null, null, null, null)
+                    : new RowTarget(false, Localization.T("status.game_timeout"), null, null, null, null);
             });
 
             Dispatcher.UIThread.Post(() =>
@@ -775,7 +880,7 @@ public partial class MainWindow : Window
                 {
                     _selectedRunning = true;
                     PopulatePrefixDetails(row);
-                    SetStatus($"{row.Name} is running in its prefix.");
+                    SetStatus(Localization.F("status.game_running", ("game", row.Name)));
                     UpdatePrimaryAction();
                     if (HasVerifiedTrainer() && _prefixReady)
                         SetActiveStep(FlowStep.Launch);
@@ -814,12 +919,12 @@ public partial class MainWindow : Window
                     steamGame = _steamGames?.FirstOrDefault(g => g.AppId == steamId.AppId);
                     if (steamGame is null)
                     {
-                        SetStatus("Steam entry no longer discovered; refresh the library.", attention: true);
+                        SetStatus(Localization.T("status.steam_not_discovered"), attention: true);
                         return;
                     }
                     prefix = steamGame.WinePrefix;
                     proton = PrefixPreparer.ProtonDirFromConfigInfo(steamGame.CompatData)
-                        ?? "unknown — start the game once with its selected Proton, then refresh";
+                        ?? Localization.T("prefix.proton.steam_unknown");
                     backupParent = IOPath.Combine(steamGame.CompatData, ".fling-launcher-backups");
                     break;
                 }
@@ -829,11 +934,11 @@ public partial class MainWindow : Window
                     profile = game is null ? null : _store.Profiles.FirstOrDefault(p => p.Id == game.ProfileId);
                     if (profile is null)
                     {
-                        SetStatus("No runtime profile assigned; choose one under Add game.", attention: true);
+                        SetStatus(Localization.T("status.no_profile"), attention: true);
                         return;
                     }
                     prefix = profile.PrefixRoot;
-                    proton = profile.ProtonDir.Length > 0 ? profile.ProtonDir : "not set";
+                    proton = profile.ProtonDir.Length > 0 ? profile.ProtonDir : Localization.T("prefix.proton.not_set");
                     if (!profile.Owned && LinuxProcess.Canonical(prefix) is { } extCanonical)
                         backupParent = PrefixPreparer.ExternalBackupParent(extCanonical);
                     break;
@@ -843,13 +948,13 @@ public partial class MainWindow : Window
                     var faugusCanonical = LinuxProcess.Canonical(faugus.Prefix);
                     if (faugusCanonical is null)
                     {
-                        SetStatus("Faugus prefix is missing on disk; start the game once in Faugus first.", attention: true);
+                        SetStatus(Localization.T("status.faugus_prefix_missing"), attention: true);
                         return;
                     }
                     var faugusProton = ResolveFaugusProton(faugusCanonical);
                     if (faugusProton is null)
                     {
-                        SetStatus("Could not determine the Proton build from this Faugus prefix's config_info; start the game once in Faugus first.", attention: true);
+                        SetStatus(Localization.T("status.faugus_proton_missing"), attention: true);
                         return;
                     }
                     prefix = faugusCanonical;
@@ -876,7 +981,7 @@ public partial class MainWindow : Window
             {
                 if (string.IsNullOrWhiteSpace(profile!.ProtonDir) || !File.Exists(IOPath.Combine(profile.ProtonDir, "proton")))
                 {
-                    SetStatus("Choose an installed Proton directory containing the `proton` executable.", attention: true);
+                    SetStatus(Localization.T("status.choose_proton_dir"), attention: true);
                     return;
                 }
                 missing = ["vcrun2022", "dotnet48"];
@@ -886,12 +991,12 @@ public partial class MainWindow : Window
                 var status = ProtonRuntime.ReadRuntimeStatus(prefix);
                 if (status.Unknown)
                 {
-                    SetStatus(status.UnknownReason ?? "Registry unreadable.", attention: true);
+                    SetStatus(status.UnknownReason ?? Localization.T("prefix.diag.registry_unreadable"), attention: true);
                     return;
                 }
                 if (status.Ready)
                 {
-                    SetStatus("Prefix already has .NET 4.8 and VC++ 2022.");
+                    SetStatus(Localization.T("status.prefix_already_ready"));
                     PopulatePrefixDetails(row);
                     UpdateFlowUi();
                     return;
@@ -899,22 +1004,27 @@ public partial class MainWindow : Window
                 missing = PrefixPreparer.MissingVerbs(status);
             }
 
-            var toolNote = steamGame is not null
-                ? "Steam must be closed and no wineserver may be using this prefix."
-                : "No game or wineserver may be using this prefix (uses UMU winetricks).";
-            var summary =
-                $"Game: {row.Name}\nPrefix: {prefix}\nProton: {proton}" +
-                (needsInit ? "\nStep 1: Initialize new app-owned prefix with UMU" : "") +
-                $"\nMissing: {string.Join(", ", missing)}" +
-                (backupParent is null ? "" : $"\nBackup parent: {backupParent}") +
-                $"\n\n{toolNote}\n\nInstall the missing runtimes now?";
-            if (!await ConfirmDialog.AskAsync(this, "Prepare prefix", summary, "Install"))
+            var toolNote = Localization.T(steamGame is not null
+                ? "confirm.prepare.tool_steam"
+                : "confirm.prepare.tool_umu");
+            var summary = Localization.F("confirm.prepare.body",
+                ("game", row.Name),
+                ("prefix", prefix),
+                ("proton", proton),
+                ("initLine", needsInit ? Localization.T("confirm.prepare.step_init") : ""),
+                ("missing", string.Join(", ", missing)),
+                ("backupLine", backupParent is null ? "" : Localization.F("confirm.prepare.backup_line", ("path", backupParent))),
+                ("toolNote", toolNote));
+            if (!await ConfirmDialog.AskAsync(this,
+                    Localization.T("confirm.prepare.title"),
+                    summary,
+                    Localization.T("confirm.prepare.button")))
                 return;
             _busy = true;
             WorkProgress.IsVisible = true;
-            PreparePrefixButton.Content = "Preparing…";
+            PreparePrefixButton.Content = Localization.T("prefix.preparing_button");
             UpdateActionButtons();
-            SetStatus($"Preparing prefix ({string.Join(", ", missing)})…");
+            SetStatus(Localization.F("status.preparing_prefix", ("items", string.Join(", ", missing))));
             void Report(string stage)
             {
                 Dispatcher.UIThread.Post(() =>
@@ -928,7 +1038,7 @@ public partial class MainWindow : Window
                 ? await PrefixPreparer.PrepareSteamAsync(steamGame,
                     SteamDiscovery.DefaultSteamRoot() ?? steamGame.SteamRoot, runner, Report)
                 : await PrefixPreparer.PrepareLocalAsync(profile!, runner, Report);
-            SetStatus(outcome.Message + (outcome.BackupPath is null ? "" : $" Backup: {outcome.BackupPath}"),
+            SetStatus(outcome.Message + (outcome.BackupPath is null ? "" : Localization.F("status.backup_suffix", ("path", outcome.BackupPath))),
                 attention: !outcome.Ok);
             PopulatePrefixDetails(row);
             if (outcome.Ok && Model.Selected?.Key == row.Key)
@@ -943,7 +1053,7 @@ public partial class MainWindow : Window
         {
             _busy = false;
             if (!_waitingForGame && !_catalogLoading) WorkProgress.IsVisible = false;
-            PreparePrefixButton.Content = "Prepare prefix";
+            PreparePrefixButton.Content = Localization.T("prefix.prepare_button");
             UpdateActionButtons();
             UpdateFlowUi();
         }
@@ -955,7 +1065,7 @@ public partial class MainWindow : Window
         var url = _selectedRelease?.PageUrl.ToString() ?? FlingCatalog.AllTrainersUrl;
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !TrainerDownload.IsSameFlingOrigin(uri))
         {
-            SetStatus("Refusing to open a non-FLiNG URL.", attention: true);
+            SetStatus(Localization.T("status.refuse_non_fling"), attention: true);
             return;
         }
         try
@@ -965,7 +1075,7 @@ public partial class MainWindow : Window
         }
         catch (Exception e)
         {
-            SetStatus($"Could not open the FLiNG page: {e.Message}", attention: true);
+            SetStatus(Localization.F("status.open_page_failed", ("error", e.Message)), attention: true);
         }
     }
 
@@ -974,18 +1084,18 @@ public partial class MainWindow : Window
     void UpdateDetailPane(bool selectRecommendedStep = false)
     {
         var sel = Model.Selected;
-        GameHeading.Text = sel?.Name ?? "Library";
+        GameHeading.Text = sel?.Name ?? Localization.T("header.library");
         GameKindBadge.IsVisible = sel is not null;
         GameKindText.Text = sel?.Kind ?? "";
         GameSubheading.Text = sel is null
-            ? "Select a game on the left, or add a local game to begin."
-            : $"{sel.Kind} entry{(sel.Hidden ? " — hidden" : "")} — follow the 4 steps below or pick any step directly.";
+            ? Localization.T("header.empty_subtitle")
+            : Localization.F(sel.Hidden ? "header.entry_subtitle_hidden" : "header.entry_subtitle", ("kind", sel.Kind));
         SearchBox.PlaceholderText = sel is null
-            ? "Select a game to search FLiNG trainers…"
-            : $"Search FLiNG for “{sel.Name}”, or type another title…";
+            ? Localization.T("trainer.search.placeholder_empty")
+            : Localization.F("trainer.search.placeholder_game", ("game", sel.Name));
         SignatureLine.Text = sel is null
-            ? "Choose a game, search FLiNG, pick a release."
-            : $"Release for {sel.Name}: none selected.";
+            ? Localization.T("launch.signature.empty")
+            : Localization.F("launch.signature.none", ("game", sel.Name));
         _selectedRelease = null;
         _downloadedTrainerDir = null;
         _syncingDownloaded = true;
@@ -1008,7 +1118,8 @@ public partial class MainWindow : Window
         }
         _syncingReleases = false;
         _syncingDownloaded = false;
-        PrimaryActionButton.Content = "Search";
+        _primaryActionKind = PrimaryActionKind.Search;
+        PrimaryActionButton.Content = Localization.T("launch.action.search");
         _selectedRunning = false;
         RunningBadge.IsVisible = false;
         PopulatePrefixDetails(sel);
@@ -1072,14 +1183,14 @@ public partial class MainWindow : Window
     {
         PrefixPath.Text = "—";
         ProtonPath.Text = "—";
-        SetIndicator(DotNetPill, DotNetIndicator, "—");
-        SetIndicator(VcPill, VcIndicator, "—");
+        SetIndicator(DotNetPill, DotNetIndicator, "—", isOk: false, isAttention: false);
+        SetIndicator(VcPill, VcIndicator, "—", isOk: false, isAttention: false);
         SetReadinessBadge(null);
         PrefixDiag.Text = "";
         _prefixReady = false;
         _prefixNeedsFirstLaunch = false;
         _prefixCanPrepare = false;
-        _prefixSummary = "Check runtimes";
+        _prefixSummary = Localization.T("step.prefix.sub.check");
         if (sel is null) return;
         try
         {
@@ -1097,9 +1208,9 @@ public partial class MainWindow : Window
                 ApplyRuntimeStatus(winStatus);
                 _prefixCanPrepare = false;
                 if (!winStatus.Ready && winStatus.Missing.Count > 0)
-                    PrefixDiag.Text = $"Missing on Windows: {string.Join(", ", winStatus.Missing)}. Install the Microsoft redistributables if a trainer fails to open.";
+                    PrefixDiag.Text = Localization.F("prefix.diag.windows_missing", ("items", string.Join(", ", winStatus.Missing)));
                 else if (winStatus.Ready)
-                    PrefixDiag.Text = "Windows has .NET Framework 4.8 and Visual C++ 2022 runtimes installed.";
+                    PrefixDiag.Text = Localization.T("prefix.diag.windows_ready");
                 return;
             }
             switch (sel.Id)
@@ -1112,28 +1223,28 @@ public partial class MainWindow : Window
                         : _store.Profiles.FirstOrDefault(p => p.Id == localGame.ProfileId);
                     if (profile is null)
                     {
-                        PrefixDiag.Text = "No runtime profile assigned; choose one under Add game.";
-                        _prefixSummary = "No profile";
+                        PrefixDiag.Text = Localization.T("prefix.diag.no_profile");
+                        _prefixSummary = Localization.T("step.prefix.sub.no_profile");
                         return;
                     }
                     PrefixPath.Text = profile.PrefixRoot;
-                    ProtonPath.Text = profile.ProtonDir.Length > 0 ? profile.ProtonDir : "not set";
+                    ProtonPath.Text = profile.ProtonDir.Length > 0 ? profile.ProtonDir : Localization.T("prefix.proton.not_set");
                     var status = ProtonRuntime.ReadRuntimeStatus(profile.PrefixRoot);
                     ApplyRuntimeStatus(status);
                     var hasProton = !string.IsNullOrWhiteSpace(profile.ProtonDir)
                         && File.Exists(IOPath.Combine(profile.ProtonDir, "proton"));
                     if (profile.Owned && !File.Exists(IOPath.Combine(profile.PrefixRoot, "system.reg")))
                     {
-                        PrefixDiag.Text = "App-owned prefix not initialized yet; click Prepare prefix to create it and install runtimes.";
-                        SetReadinessBadge("Needs init", ok: false, attention: true);
-                        _prefixSummary = "Needs init";
+                        PrefixDiag.Text = Localization.T("prefix.diag.owned_not_init");
+                        SetReadinessBadge(Localization.T("prefix.badge.needs_init"), ok: false, attention: true);
+                        _prefixSummary = Localization.T("step.prefix.sub.needs_init");
                         _prefixCanPrepare = hasProton;
                     }
                     else
                     {
                         _prefixCanPrepare = !status.Ready && !status.Unknown && hasProton;
                         if (!status.Ready && !status.Unknown && !profile.Owned)
-                            PrefixDiag.Text += " A pre-setup backup will be created before installing.";
+                            PrefixDiag.Text += Localization.T("prefix.diag.external_backup_hint");
                     }
                     break;
                 }
@@ -1142,28 +1253,28 @@ public partial class MainWindow : Window
                     var game = _steamGames?.FirstOrDefault(g => g.AppId == appId.AppId);
                     if (game is null)
                     {
-                        PrefixDiag.Text = "Steam entry no longer discovered; refresh the library.";
-                        _prefixSummary = "Not discovered";
+                        PrefixDiag.Text = Localization.T("prefix.diag.steam_not_discovered");
+                        _prefixSummary = Localization.T("step.prefix.sub.not_discovered");
                         return;
                     }
                     PrefixPath.Text = game.WinePrefix;
                     var proton = PrefixPreparer.ProtonDirFromConfigInfo(game.CompatData);
-                    ProtonPath.Text = proton ?? "unknown — start the game once with its selected Proton, then refresh";
+                    ProtonPath.Text = proton ?? Localization.T("prefix.proton.steam_unknown");
                     var status = ProtonRuntime.ReadRuntimeStatus(game.WinePrefix);
                     ApplyRuntimeStatus(status);
                     if (!Directory.Exists(game.WinePrefix))
                     {
-                        PrefixDiag.Text = "Launch this game once with Proton in Steam first; the prefix is not initialized yet.";
-                        SetReadinessBadge("Not initialized", ok: false, attention: true);
+                        PrefixDiag.Text = Localization.T("prefix.diag.steam_launch_once");
+                        SetReadinessBadge(Localization.T("prefix.badge.not_initialized"), ok: false, attention: true);
                         _prefixNeedsFirstLaunch = true;
                         _prefixCanPrepare = false;
-                        _prefixSummary = "Launch once first";
+                        _prefixSummary = Localization.T("step.prefix.sub.launch_once");
                     }
                     else
                     {
                         _prefixCanPrepare = !status.Ready && !status.Unknown;
                         if (_prefixCanPrepare)
-                            PrefixDiag.Text += " Close Steam before clicking Prepare prefix (a backup is created first).";
+                            PrefixDiag.Text += Localization.T("prefix.diag.steam_close_hint");
                     }
                     break;
                 }
@@ -1173,20 +1284,20 @@ public partial class MainWindow : Window
                     {
                         PrefixPath.Text = faugus.Prefix;
                         var proton = ResolveFaugusProton(faugus.Prefix);
-                        ProtonPath.Text = proton ?? "unknown — launch once in Faugus so config_info is written";
+                        ProtonPath.Text = proton ?? Localization.T("prefix.proton.faugus_unknown");
                         var status = ProtonRuntime.ReadRuntimeStatus(faugus.Prefix);
                         ApplyRuntimeStatus(status);
                         _prefixCanPrepare = !status.Ready && !status.Unknown && proton is not null;
                         if (_prefixCanPrepare)
-                            PrefixDiag.Text += " Prepared via UMU winetricks with a pre-setup backup.";
+                            PrefixDiag.Text += Localization.T("prefix.diag.faugus_umu_hint");
                         else if (status.Ready)
-                            PrefixDiag.Text = "Prefix has .NET 4.8 and VC++ 2022 ready.";
+                            PrefixDiag.Text = Localization.T("prefix.diag.faugus_ready");
                     }
                     else
                     {
-                        PrefixDiag.Text = "Faugus prefix not found on disk; start the game once in Faugus first.";
-                        SetReadinessBadge("Not initialized", ok: false, attention: true);
-                        _prefixSummary = "Not initialized";
+                        PrefixDiag.Text = Localization.T("prefix.diag.faugus_missing");
+                        SetReadinessBadge(Localization.T("prefix.badge.not_initialized"), ok: false, attention: true);
+                        _prefixSummary = Localization.T("step.prefix.sub.not_initialized");
                     }
                     break;
                 }
@@ -1194,36 +1305,42 @@ public partial class MainWindow : Window
         }
         catch (Exception e)
         {
-            PrefixDiag.Text = $"Read-only diagnosis failed: {e.Message}";
-            _prefixSummary = "Unknown";
+            PrefixDiag.Text = Localization.F("prefix.diag.failed", ("error", e.Message));
+            _prefixSummary = Localization.T("step.prefix.sub.unknown");
         }
     }
 
     void ApplyRuntimeStatus(RuntimeStatus status)
     {
-        SetIndicator(DotNetPill, DotNetIndicator, status.Unknown ? "unknown" : status.DotNetReady ? "present" : "missing");
-        SetIndicator(VcPill, VcIndicator, status.Unknown ? "unknown" : status.VcReady ? "present" : "missing");
+        SetIndicator(DotNetPill, DotNetIndicator,
+            Localization.T(status.Unknown ? "prefix.indicator.unknown" : status.DotNetReady ? "prefix.indicator.present" : "prefix.indicator.missing"),
+            isOk: !status.Unknown && status.DotNetReady,
+            isAttention: !status.Unknown && !status.DotNetReady);
+        SetIndicator(VcPill, VcIndicator,
+            Localization.T(status.Unknown ? "prefix.indicator.unknown" : status.VcReady ? "prefix.indicator.present" : "prefix.indicator.missing"),
+            isOk: !status.Unknown && status.VcReady,
+            isAttention: !status.Unknown && !status.VcReady);
         _prefixReady = status.Ready;
         if (status.Ready)
         {
-            SetReadinessBadge("Runtimes ready", ok: true, attention: false);
-            _prefixSummary = "Ready";
+            SetReadinessBadge(Localization.T("prefix.badge.ready"), ok: true, attention: false);
+            _prefixSummary = Localization.T("step.prefix.sub.ready");
         }
         else if (status.Missing.Count > 0)
         {
-            SetReadinessBadge("Runtimes missing", ok: false, attention: true);
-            _prefixSummary = "Missing runtimes";
+            SetReadinessBadge(Localization.T("prefix.badge.missing"), ok: false, attention: true);
+            _prefixSummary = Localization.T("step.prefix.sub.missing");
         }
         else if (status.Unknown)
         {
-            SetReadinessBadge("Prefix unknown", ok: false, attention: false);
-            _prefixSummary = "Unknown";
+            SetReadinessBadge(Localization.T("prefix.badge.unknown"), ok: false, attention: false);
+            _prefixSummary = Localization.T("step.prefix.sub.unknown");
         }
 
         if (status.Missing.Count > 0)
-            PrefixDiag.Text = $"Missing: {string.Join(", ", status.Missing)}.";
+            PrefixDiag.Text = Localization.F("prefix.diag.missing", ("items", string.Join(", ", status.Missing)));
         else if (status.Unknown)
-            PrefixDiag.Text = status.UnknownReason ?? "Registry unreadable.";
+            PrefixDiag.Text = status.UnknownReason ?? Localization.T("prefix.diag.registry_unreadable");
     }
 
     void SetReadinessBadge(string? label, bool ok = false, bool attention = false)
@@ -1242,11 +1359,9 @@ public partial class MainWindow : Window
         PrefixReadinessText.Classes.Set("muted", !ok && !attention);
     }
 
-    static void SetIndicator(Border pill, TextBlock indicator, string text)
+    static void SetIndicator(Border pill, TextBlock indicator, string text, bool isOk, bool isAttention)
     {
         indicator.Text = text;
-        var isOk = text == "present";
-        var isAttention = text == "missing";
         pill.Classes.Set("ok", isOk);
         pill.Classes.Set("attention", isAttention);
         indicator.Classes.Set("ok", isOk);
@@ -1258,10 +1373,10 @@ public partial class MainWindow : Window
     {
         var sel = Model.Selected;
         SignatureLine.Text = sel is null
-            ? "Choose a game, search FLiNG, pick a release."
+            ? Localization.T("launch.signature.empty")
             : _selectedRelease is { } release
                 ? $"{sel.Name} — {release.Label}"
-                : $"Release for {sel.Name}: none selected.";
+                : Localization.F("launch.signature.none", ("game", sel.Name));
         UpdatePrimaryAction();
     }
 
@@ -1271,16 +1386,23 @@ public partial class MainWindow : Window
         PrimaryActionButton.IsEnabled = !_busy && Model.Selected is not null;
         if (Model.Selected is null || _selectedRelease is null)
         {
-            PrimaryActionButton.Content = "Search";
+            _primaryActionKind = PrimaryActionKind.Search;
+            PrimaryActionButton.Content = Localization.T("launch.action.search");
             PrimaryActionButton.IsVisible = false;
             UpdateActionButtons();
             UpdateFlowUi();
             return;
         }
         if (HasVerifiedTrainer())
-            PrimaryActionButton.Content = "Run trainer";
+        {
+            _primaryActionKind = PrimaryActionKind.RunTrainer;
+            PrimaryActionButton.Content = Localization.T("launch.action.run");
+        }
         else
-            PrimaryActionButton.Content = "Download";
+        {
+            _primaryActionKind = PrimaryActionKind.Download;
+            PrimaryActionButton.Content = Localization.T("launch.action.download");
+        }
         PrimaryActionButton.IsVisible = true;
         UpdateActionButtons();
         UpdateFlowUi();
@@ -1291,20 +1413,20 @@ public partial class MainWindow : Window
         var sel = Model.Selected;
         StartButton.IsEnabled = sel is not null && !_busy && !_selectedRunning;
         StartButton.Content = _selectedRunning
-            ? "Game running"
+            ? Localization.T("game.start.running")
             : sel?.Id switch
             {
-                GameId.Steam => "Start in Steam",
-                GameId.Faugus => "Start in Faugus",
-                GameId.Local => "Start game",
-                _ => "Start game",
+                GameId.Steam => Localization.T("game.start.steam"),
+                GameId.Faugus => Localization.T("game.start.faugus"),
+                GameId.Local => Localization.T("game.start.local"),
+                _ => Localization.T("game.start.local"),
             };
         PreparePrefixButton.IsEnabled = sel is not null && !_busy && !_selectedRunning && !_prefixReady;
         ToolTip.SetTip(PreparePrefixButton,
             _selectedRunning
-                ? "Close the game before preparing its prefix"
+                ? Localization.T("prefix.tooltip.close_game")
                 : _prefixReady
-                    ? "Prefix already has .NET 4.8 and VC++ 2022"
+                    ? Localization.T("prefix.tooltip.already_ready")
                     : null);
         SecondaryActionButton.IsEnabled = sel is not null;
         PrimaryActionButton.IsEnabled = !_busy && sel is not null;
@@ -1319,7 +1441,9 @@ public partial class MainWindow : Window
     void UpdateRailHeader()
     {
         var hiddenCount = Model.Rows.Count(r => r.Hidden);
-        ShowHiddenToggle.Content = hiddenCount > 0 ? $"Show hidden ({hiddenCount})" : "Show hidden";
+        ShowHiddenToggle.Content = hiddenCount > 0
+            ? Localization.F("rail.show_hidden_count", ("count", hiddenCount))
+            : Localization.T("rail.show_hidden");
         RailCountText.Text = Model.RailRows.Count.ToString();
     }
 
@@ -1331,8 +1455,9 @@ public partial class MainWindow : Window
         var showMoon = _theme == "light"; // in light theme offer switching to dark
         MoonIcon.IsVisible = showMoon;
         SunIcon.IsVisible = !showMoon;
-        ToolTip.SetTip(ThemeToggleButton,
-            _theme == "light" ? "Switch to dark theme" : "Switch to light theme");
+        var themeTip = Localization.T(_theme == "light" ? "topbar.theme.tooltip_dark" : "topbar.theme.tooltip_light");
+        ToolTip.SetTip(ThemeToggleButton, themeTip);
+        AutomationProperties.SetName(ThemeToggleButton, themeTip);
         if (save) UiTheme.Save(_theme);
     }
 
@@ -1368,7 +1493,7 @@ public partial class MainWindow : Window
         if (_busy) return;
         if (_libraryLoadFailed)
         {
-            SetStatus("Cannot save hidden games while library.json is malformed; fix or remove it first.", attention: true);
+            SetStatus(Localization.T("status.malformed_library_hidden"), attention: true);
             return;
         }
         var key = row.Key;
@@ -1394,7 +1519,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            SetStatus($"Could not save hidden games: {ex.Message}", attention: true);
+            SetStatus(Localization.F("status.save_hidden_failed", ("error", ex.Message)), attention: true);
             return;
         }
         Model.ApplyLibrary(_store, _faugusScan, _steamScan ?? new SteamScan());
@@ -1404,8 +1529,8 @@ public partial class MainWindow : Window
         UpdateRailHeader();
         UpdateDetailPane(selectRecommendedStep: true);
         SetStatus(hide
-            ? $"Hidden {row.Name}. Turn on Show hidden to restore it."
-            : $"Unhidden {row.Name}.");
+            ? Localization.F("status.game_hidden", ("game", row.Name))
+            : Localization.F("status.game_unhidden", ("game", row.Name)));
     }
 
     private void OnDeleteDownloadedClick(object? sender, RoutedEventArgs e)
@@ -1429,9 +1554,10 @@ public partial class MainWindow : Window
         UpdateActionButtons();
         try
         {
-            if (!await ConfirmDialog.AskAsync(this, "Delete trainer",
-                    $"Delete {download.Record.Label}?\n{download.Dir}\n\nThe cached trainer files will be removed from disk.",
-                    "Delete"))
+            if (!await ConfirmDialog.AskAsync(this,
+                    Localization.T("confirm.delete.title"),
+                    Localization.F("confirm.delete.body", ("label", download.Record.Label), ("dir", download.Dir)),
+                    Localization.T("confirm.delete.button")))
                 return;
             if (!TrainerDownload.DeleteDownloaded(game.Key, download.Dir, out var error))
             {
@@ -1440,7 +1566,7 @@ public partial class MainWindow : Window
             }
             if (Model.Selected?.Key != game.Key) return;
             RefreshDownloadedUi(game);
-            SetStatus($"Deleted {download.Record.Label}.");
+            SetStatus(Localization.F("status.deleted_trainer", ("label", download.Record.Label)));
         }
         finally
         {
@@ -1459,9 +1585,13 @@ public partial class MainWindow : Window
         UpdateActionButtons();
         try
         {
-            if (!await ConfirmDialog.AskAsync(this, "Delete all trainers",
-                    $"Delete all {downloads.Count} downloaded trainer(s) for {game.Name}?\n{TrainerDownload.TrainersRoot(game.Key)}",
-                    "Delete all"))
+            if (!await ConfirmDialog.AskAsync(this,
+                    Localization.T("confirm.delete_all.title"),
+                    Localization.F("confirm.delete_all.body",
+                        ("count", downloads.Count),
+                        ("game", game.Name),
+                        ("dir", TrainerDownload.TrainersRoot(game.Key))),
+                    Localization.T("confirm.delete_all.button")))
                 return;
             var failed = new List<string>();
             foreach (var download in downloads)
@@ -1472,8 +1602,8 @@ public partial class MainWindow : Window
             if (Model.Selected?.Key != game.Key) return;
             RefreshDownloadedUi(game);
             SetStatus(failed.Count == 0
-                    ? $"Deleted all {downloads.Count} downloaded trainer(s) for {game.Name}."
-                    : $"Deleted with errors: {string.Join("; ", failed)}",
+                    ? Localization.F("status.deleted_all_trainers", ("count", downloads.Count), ("game", game.Name))
+                    : Localization.F("status.deleted_with_errors", ("errors", string.Join("; ", failed))),
                 attention: failed.Count > 0);
         }
         finally
@@ -1596,10 +1726,18 @@ public partial class MainWindow : Window
     private void OnPrimaryAction(object sender, RoutedEventArgs e)
     {
         if (_busy) return;
-        var content = PrimaryActionButton.Content?.ToString();
-        if (content is "Run trainer") _ = RunTrainerAsync();
-        else if (content is "Download") _ = DownloadSelectedAsync();
-        else _ = SearchFlingAsync(refreshCatalog: false);
+        switch (_primaryActionKind)
+        {
+            case PrimaryActionKind.RunTrainer:
+                _ = RunTrainerAsync();
+                break;
+            case PrimaryActionKind.Download:
+                _ = DownloadSelectedAsync();
+                break;
+            default:
+                _ = SearchFlingAsync(refreshCatalog: false);
+                break;
+        }
     }
 
     private void OnStartGame(object sender, RoutedEventArgs e)

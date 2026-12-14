@@ -108,14 +108,15 @@ jobs:
 
           # 3. Single-file GUI AppImage
           APPDIR="dist/FlingLauncher.AppDir"
-          mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/icons/hicolor/scalable/apps"
+          mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/icons/hicolor/256x256/apps" "$APPDIR/usr/share/icons/hicolor/scalable/apps"
           cp "$GUI_DIR/FlingLauncher" "$APPDIR/usr/bin/"
           cp "$GUI_DIR"/lib*.so "$APPDIR/usr/bin/"
           chmod +x "$APPDIR/usr/bin/FlingLauncher"
           cp packaging/fling-launcher.desktop "$APPDIR/fling-launcher.desktop"
-          cp packaging/fling-launcher.svg "$APPDIR/fling-launcher.svg"
+          cp packaging/fling-launcher-256.png "$APPDIR/fling-launcher.png"
+          cp packaging/fling-launcher-256.png "$APPDIR/.DirIcon"
+          cp packaging/fling-launcher-256.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/fling-launcher.png"
           cp packaging/fling-launcher.svg "$APPDIR/usr/share/icons/hicolor/scalable/apps/fling-launcher.svg"
-          ln -sf fling-launcher.svg "$APPDIR/.DirIcon"
           cat <<'EOF' > "$APPDIR/AppRun"
           #!/bin/sh
           HERE="$(dirname "$(readlink -f "$0")")"

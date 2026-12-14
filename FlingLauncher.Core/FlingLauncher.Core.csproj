@@ -20,6 +20,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="..\locales\*.json" LogicalName="FlingLauncher.Locales.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="FlingLauncher" />
     <InternalsVisibleTo Include="FlingLauncher.Cli" />
     <InternalsVisibleTo Include="FlingLauncher.Tests" />
