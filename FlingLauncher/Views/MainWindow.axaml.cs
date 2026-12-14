@@ -601,6 +601,8 @@ public partial class MainWindow : Window
     {
         ReleasesEmpty.IsVisible = Model.Releases.Count == 0;
         DownloadedEmpty.IsVisible = Model.Downloaded.Count == 0;
+        DeleteAllDownloadedButton.IsVisible = Model.Downloaded.Count > 0;
+        DeleteAllDownloadedButton.IsEnabled = !_busy && Model.Downloaded.Count > 0;
     }
 
     /// <summary>Read-only prefix diagnostics for the selected row. Never installs, never writes.</summary>
@@ -770,11 +772,28 @@ public partial class MainWindow : Window
 
     void OnToggleHide(object? sender, RoutedEventArgs e)
     {
-        if (_busy || Model.Selected is not { } row) return;
+        if (Model.Selected is { } row) SetHidden(row, !row.Hidden);
+    }
+
+    void OnHideRowClick(object? sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        if (sender is Button { DataContext: GameRow row }) SetHidden(row, !row.Hidden);
+    }
+
+    void SetHidden(GameRow row, bool hide)
+    {
+        if (_busy) return;
         var key = row.Key;
         var keys = (_store.HiddenGameKeys ?? []).ToList();
-        if (row.Hidden) keys.Remove(key);
-        else if (!keys.Contains(key)) keys.Add(key);
+        if (hide)
+        {
+            if (!keys.Contains(key)) keys.Add(key);
+        }
+        else
+        {
+            keys.Remove(key);
+        }
         _store = new LibraryStore
         {
             Version = _store.Version,
@@ -792,19 +811,96 @@ public partial class MainWindow : Window
             return;
         }
         Model.ApplyLibrary(_store, _faugusScan, _steamScan ?? new SteamScan());
-        if (row.Hidden)
-        {
-            var kept = Model.RailRows.FirstOrDefault(r => r.Key == key);
-            if (kept is not null) Model.Select(kept);
-        }
         _syncingRail = true;
         GameRail.SelectedItem = Model.Selected;
         _syncingRail = false;
         UpdateRailHeader();
         UpdateDetailPane();
-        SetStatus(row.Hidden
-            ? $"Unhidden {row.Name}."
-            : $"Hidden {row.Name}. Turn on Show hidden to restore it.");
+        SetStatus(hide
+            ? $"Hidden {row.Name}. Turn on Show hidden to restore it."
+            : $"Unhidden {row.Name}.");
+    }
+
+    private void OnDeleteDownloadedClick(object? sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        if (sender is Button { DataContext: TrainerDownload.DownloadedTrainer download }
+            && Model.Selected is { } game)
+            _ = DeleteDownloadedAsync(game, download);
+    }
+
+    private void OnDeleteAllDownloaded(object? sender, RoutedEventArgs e)
+    {
+        if (_busy || Model.Selected is not { } game) return;
+        _ = DeleteAllDownloadedAsync(game);
+    }
+
+    async Task DeleteDownloadedAsync(GameRow game, TrainerDownload.DownloadedTrainer download)
+    {
+        if (!await ConfirmDialog.AskAsync(this, "Delete trainer",
+                $"Delete {download.Record.Label}?\n{download.Dir}\n\nThe cached trainer files will be removed from disk.",
+                "Delete"))
+            return;
+        if (!TrainerDownload.DeleteDownloaded(game.Key, download.Dir, out var error))
+        {
+            SetStatus(error, attention: true);
+            return;
+        }
+        if (Model.Selected?.Key != game.Key) return;
+        RefreshDownloadedUi(game);
+        SetStatus($"Deleted {download.Record.Label}.");
+    }
+
+    async Task DeleteAllDownloadedAsync(GameRow game)
+    {
+        var downloads = Model.Downloaded.ToList();
+        if (downloads.Count == 0) return;
+        if (!await ConfirmDialog.AskAsync(this, "Delete all trainers",
+                $"Delete all {downloads.Count} downloaded trainer(s) for {game.Name}?\n{TrainerDownload.TrainersRoot(game.Key)}",
+                "Delete all"))
+            return;
+        var failed = new List<string>();
+        foreach (var download in downloads)
+        {
+            if (!TrainerDownload.DeleteDownloaded(game.Key, download.Dir, out var error))
+                failed.Add($"{download.Record.Label}: {error}");
+        }
+        if (Model.Selected?.Key != game.Key) return;
+        RefreshDownloadedUi(game);
+        SetStatus(failed.Count == 0
+                ? $"Deleted all {downloads.Count} downloaded trainer(s) for {game.Name}."
+                : $"Deleted with errors: {string.Join("; ", failed)}",
+            attention: failed.Count > 0);
+    }
+
+    void RefreshDownloadedUi(GameRow game)
+    {
+        _syncingDownloaded = true;
+        Model.ApplyDownloaded(game, TrainerDownload.ListDownloaded(game.Key));
+        if (_downloadedTrainerDir is not null && Model.Downloaded.All(d => d.Dir != _downloadedTrainerDir))
+        {
+            _downloadedTrainerDir = null;
+            _selectedRelease = null;
+            _syncingReleases = true;
+            ReleaseList.SelectedItem = null;
+            _syncingReleases = false;
+        }
+        if (_downloadedTrainerDir is null && Model.Downloaded.Count > 0)
+        {
+            var first = Model.Downloaded[0];
+            _selectedRelease = first.Release;
+            _downloadedTrainerDir = first.Dir;
+            _syncingReleases = true;
+            ReleaseList.SelectedItem = Model.Releases.FirstOrDefault(r =>
+                r.DownloadUrl == first.Release.DownloadUrl);
+            _syncingReleases = false;
+        }
+        DownloadedList.SelectedItem = _downloadedTrainerDir is null
+            ? null
+            : Model.Downloaded.FirstOrDefault(d => d.Dir == _downloadedTrainerDir);
+        _syncingDownloaded = false;
+        UpdateSectionHints();
+        UpdateReleaseSelection();
     }
 
     void SetStatus(string text, bool attention = false) => SetFooter(text, attention);

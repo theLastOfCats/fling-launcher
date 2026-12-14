@@ -15,7 +15,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
 [assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+6a638393b61c8486435b7286a80be1f643035520")]
 [assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+315ae6666f5021738efdb4ed6eb6574241eeaad5")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+4afe485e867339ece36f48bbd019bc8ac928dd0a")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+096e0b456dea9a277055f2cc156231e8c3f7596d")]
 [assembly: System.Reflection.AssemblyProductAttribute("FlingLauncher")]
 [assembly: System.Reflection.AssemblyTitleAttribute("FlingLauncher")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

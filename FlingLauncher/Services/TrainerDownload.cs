@@ -134,6 +134,40 @@ public static class TrainerDownload
 
     public static string TrainersRoot(string gameKey) => Path.Combine(Library.DataDir, "trainers", gameKey);
 
+    /// <summary>Atomically removes one cached trainer directory for this game. Refuses paths outside
+    /// the game's trainer root and symlinked directories.</summary>
+    public static bool DeleteDownloaded(string gameKey, string trainerDir, out string error)
+    {
+        error = "";
+        try
+        {
+            var root = Path.GetFullPath(TrainersRoot(gameKey)).TrimEnd(Path.DirectorySeparatorChar);
+            var target = Path.GetFullPath(trainerDir).TrimEnd(Path.DirectorySeparatorChar);
+            if (!string.Equals(Path.GetDirectoryName(target), root, StringComparison.Ordinal))
+            {
+                error = "Refusing to delete outside this game's trainer cache.";
+                return false;
+            }
+            if (!Directory.Exists(target))
+            {
+                error = "Trainer directory is already gone.";
+                return false;
+            }
+            if (new DirectoryInfo(target).LinkTarget is not null)
+            {
+                error = "Refusing to delete a symlinked trainer directory.";
+                return false;
+            }
+            Directory.Delete(target, recursive: true);
+            return true;
+        }
+        catch (Exception e)
+        {
+            error = e.Message;
+            return false;
+        }
+    }
+
     /// <summary>Lists this game's cached trainers whose record, game binding, directory key and
     /// executable hash all verify. Unreadable or incomplete records are skipped.</summary>
     public static IReadOnlyList<DownloadedTrainer> ListDownloaded(string gameKey)

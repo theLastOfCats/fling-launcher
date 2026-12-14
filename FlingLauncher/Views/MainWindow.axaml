@@ -4,7 +4,7 @@
         Title="FLiNG Launcher"
         Width="1120" Height="720"
         MinWidth="860" MinHeight="580">
-  <Grid RowDefinitions="Auto,*,Auto" Background="{DynamicResource ThemeBackgroundBrush}">
+  <Grid RowDefinitions="Auto,Auto,*,Auto" Background="{DynamicResource ThemeBackgroundBrush}">
 
     <!-- Top bar -->
     <Border Grid.Row="0" Background="{DynamicResource ThemeTopBarBrush}"
@@ -22,35 +22,57 @@
       </Grid>
     </Border>
 
+    <!-- Search toolbar: app-level row, not inside a game card -->
+    <Border Grid.Row="1" Background="{DynamicResource ThemeSurfaceBrush}"
+            BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="0,0,0,1" Padding="20,10">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+        <TextBlock Grid.Column="0" Classes="muted" FontSize="12" Text="Search FLiNG"
+                   VerticalAlignment="Center" Margin="0,0,12,0" />
+        <TextBox Grid.Column="1" x:Name="SearchBox" PlaceholderText="Search FLiNG trainers for the selected game…"
+                 Text="{Binding SearchText, Mode=TwoWay}" />
+        <Button Grid.Column="2" x:Name="SearchButton" Content="Search FLiNG"
+                Click="OnSearch" Margin="8,0,0,0" />
+        <Button Grid.Column="3" x:Name="RefreshCatalogButton" Classes="ghost"
+                Content="Refresh catalogue" Click="OnRefreshCatalog" Margin="8,0,0,0" />
+      </Grid>
+    </Border>
+
     <!-- Body: rail + detail -->
-    <Grid Grid.Row="1" ColumnDefinitions="296,*" Margin="20,18,20,14">
+    <Grid Grid.Row="2" ColumnDefinitions="296,*" Margin="20,18,20,14">
 
       <!-- Rail -->
       <Border Grid.Column="0" Background="{DynamicResource ThemeSurfaceBrush}"
               BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1"
               CornerRadius="12" Padding="10" Margin="0,0,16,0">
         <Grid RowDefinitions="Auto,*">
-          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="8,6,6,10">
-            <StackPanel Grid.Column="0" Spacing="2">
-              <TextBlock Classes="section" Text="Games" />
-              <TextBlock Classes="muted" FontSize="12" Text="Steam, local and Faugus" />
-            </StackPanel>
-            <CheckBox Grid.Column="1" x:Name="ShowHiddenToggle" Content="Show hidden"
-                      VerticalAlignment="Center" Click="OnShowHiddenToggle" />
-          </Grid>
+          <StackPanel Grid.Row="0" Spacing="4" Margin="8,6,8,10">
+            <TextBlock Classes="section" Text="Games" />
+            <TextBlock Classes="muted" FontSize="12" Text="Steam, local and Faugus" TextWrapping="Wrap" />
+            <CheckBox x:Name="ShowHiddenToggle" Content="Show hidden" Margin="0,4,0,0"
+                      Click="OnShowHiddenToggle" />
+          </StackPanel>
           <ListBox Grid.Row="1" x:Name="GameRail" ItemsSource="{Binding RailRows}"
                    SelectedItem="{Binding Selected, Mode=OneWay}">
             <ListBox.ItemTemplate>
               <DataTemplate>
-                <StackPanel Spacing="2">
-                  <TextBlock Text="{Binding Name}" FontSize="14" TextWrapping="Wrap"
-                             TextTrimming="CharacterEllipsis" />
-                  <StackPanel Orientation="Horizontal" Spacing="6">
-                    <TextBlock Classes="muted" Text="{Binding Kind}" FontSize="12" />
-                    <TextBlock Classes="attention" Text="hidden" FontSize="12"
-                               IsVisible="{Binding Hidden}" />
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Grid.Column="0" Spacing="2">
+                    <TextBlock Text="{Binding Name}" FontSize="14" TextWrapping="Wrap"
+                               TextTrimming="CharacterEllipsis" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <TextBlock Classes="muted" Text="{Binding Kind}" FontSize="12" />
+                      <TextBlock Classes="attention" Text="hidden" FontSize="12"
+                                 IsVisible="{Binding Hidden}" />
+                    </StackPanel>
                   </StackPanel>
-                </StackPanel>
+                  <Button Grid.Column="1" Classes="row-icon" Margin="8,0,0,0"
+                          Click="OnHideRowClick" ToolTip.Tip="Hide or unhide game"
+                          AutomationProperties.Name="Hide or unhide game">
+                    <Path Data="M 2,2 L 10,10 M 10,2 L 2,10" Width="12" Height="12"
+                          Stroke="{DynamicResource ThemeMutedBrush}" StrokeThickness="1.6"
+                          StrokeLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </Button>
+                </Grid>
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
@@ -66,23 +88,6 @@
             <TextBlock Classes="muted" x:Name="GameSubheading"
                        Text="Add a local game or import from Faugus." TextWrapping="Wrap" />
           </StackPanel>
-
-          <!-- Search: right under the game heading -->
-          <Border Background="{DynamicResource ThemeCardBrush}"
-                  BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1"
-                  CornerRadius="12" Padding="14">
-            <StackPanel Spacing="8">
-              <TextBlock Classes="muted" FontSize="12" Text="Search FLiNG trainings for the selected game" />
-              <Grid ColumnDefinitions="*,Auto,Auto">
-                <TextBox Grid.Column="0" x:Name="SearchBox" PlaceholderText="Search FLiNG trainers…"
-                         Text="{Binding SearchText, Mode=TwoWay}" />
-                <Button Grid.Column="1" x:Name="SearchButton" Content="Search FLiNG"
-                        Click="OnSearch" Margin="8,0,0,0" />
-                <Button Grid.Column="2" x:Name="RefreshCatalogButton" Classes="ghost"
-                        Content="Refresh catalogue" Click="OnRefreshCatalog" Margin="8,0,0,0" />
-              </Grid>
-            </StackPanel>
-          </Border>
 
           <!-- Action strip: game + release named together, one primary action -->
           <Border Background="{DynamicResource ThemeCardBrush}"
@@ -124,12 +129,27 @@
 
               <Border Height="1" Background="{DynamicResource ThemeBorderBrush}" Margin="0,4" />
 
-              <TextBlock Classes="section" Text="Downloaded" />
-              <ListBox x:Name="DownloadedList" ItemsSource="{Binding Downloaded}" MaxHeight="140"
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Classes="section" Text="Downloaded" VerticalAlignment="Center" />
+                <Button Grid.Column="1" x:Name="DeleteAllDownloadedButton" Classes="ghost"
+                        Content="Delete all for this game" Click="OnDeleteAllDownloaded" FontSize="12"
+                        Padding="8,4" MinHeight="26" />
+              </Grid>
+              <ListBox x:Name="DownloadedList" ItemsSource="{Binding Downloaded}" MaxHeight="180"
                        SelectionChanged="OnDownloadedSelectionChanged">
                 <ListBox.ItemTemplate>
                   <DataTemplate>
-                    <TextBlock Text="{Binding Record.Label}" TextWrapping="Wrap" />
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Grid.Column="0" Text="{Binding Record.Label}" TextWrapping="Wrap"
+                                 VerticalAlignment="Center" />
+                      <Button Grid.Column="1" Classes="row-icon" Margin="8,0,0,0"
+                              Click="OnDeleteDownloadedClick" ToolTip.Tip="Delete this trainer"
+                              AutomationProperties.Name="Delete this trainer">
+                        <Path Data="M 2,2 L 10,10 M 10,2 L 2,10" Width="12" Height="12"
+                              Stroke="{DynamicResource ThemeMutedBrush}" StrokeThickness="1.6"
+                              StrokeLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Button>
+                    </Grid>
                   </DataTemplate>
                 </ListBox.ItemTemplate>
               </ListBox>
@@ -171,7 +191,7 @@
     </Grid>
 
     <!-- Status bar -->
-    <Border Grid.Row="2" Background="{DynamicResource ThemeTopBarBrush}"
+    <Border Grid.Row="3" Background="{DynamicResource ThemeTopBarBrush}"
             BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="0,1,0,0" Padding="20,9">
       <SelectableTextBlock x:Name="FooterStatus" Classes="muted" FontSize="12" Text="" TextWrapping="Wrap" />
     </Border>

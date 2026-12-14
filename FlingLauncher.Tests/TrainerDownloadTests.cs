@@ -452,6 +452,39 @@ public class TrainerDownloadTests
     }
 
     [Fact]
+    public async Task Delete_downloaded_removes_one_trainer_and_refuses_paths_outside_the_game_cache()
+    {
+        TestAppBuilder.ResetHome();
+        var exe = PeImage();
+        var zip = ZipBytes(z => AddEntry(z, "trainer.exe", exe));
+        using var client = new HttpClient(new StubHandler(_ => Ok(zip)));
+        var release = new Release
+        {
+            Label = "civ6-v1",
+            PageUrl = new Uri(Page),
+            DownloadUrl = new Uri(Archive),
+        };
+        var target = await TrainerDownload.DownloadAsync(client, release, "local-del",
+            TestContext.Current.CancellationToken);
+        Assert.Single(TrainerDownload.ListDownloaded("local-del"));
+
+        Assert.False(TrainerDownload.DeleteDownloaded("local-del", "/tmp/not-the-cache", out var outside));
+        Assert.Contains("outside", outside, StringComparison.Ordinal);
+        Assert.True(Directory.Exists(target));
+
+        Assert.False(TrainerDownload.DeleteDownloaded("local-other", target, out var wrongGame));
+        Assert.Contains("outside", wrongGame, StringComparison.Ordinal);
+        Assert.True(Directory.Exists(target));
+
+        Assert.True(TrainerDownload.DeleteDownloaded("local-del", target, out _));
+        Assert.False(Directory.Exists(target));
+        Assert.Empty(TrainerDownload.ListDownloaded("local-del"));
+
+        Assert.False(TrainerDownload.DeleteDownloaded("local-del", target, out var gone));
+        Assert.Contains("already gone", gone, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Failed_download_leaves_nothing_runnable_behind()
     {
         TestAppBuilder.ResetHome();
