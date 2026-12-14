@@ -166,6 +166,19 @@ public class WorkbenchUiTests
             Assert.Equal("Run trainer", primary.Content);
             Assert.NotNull(window.FindControl<Button>("StartButton"));
             Assert.NotNull(window.FindControl<Button>("PreparePrefixButton"));
+
+            // Clicking Run trainer must go through target resolution, not the old stub message.
+            primary!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var clickDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            var footer = window.FindControl<TextBlock>("FooterStatus");
+            Assert.NotNull(footer);
+            while (DateTime.UtcNow < clickDeadline
+                   && (footer.Text ?? "").Contains("Start the selected game") == false)
+            {
+                Dispatcher.UIThread.RunJobs();
+                Thread.Sleep(20);
+            }
+            Assert.Contains("Start the selected game", footer.Text ?? "", StringComparison.Ordinal);
         }
         finally { window.Close(); }
     }
