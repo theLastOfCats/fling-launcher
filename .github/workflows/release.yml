@@ -173,7 +173,7 @@ jobs:
           npm --prefix decky-plugin run build
 
       - name: Download standalone Linux CLI artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: fling-launcher-${{ steps.meta.outputs.tag }}-linux-x64
           path: downloaded-linux
@@ -302,7 +302,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Download all release artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: release-assets
           merge-multiple: true
