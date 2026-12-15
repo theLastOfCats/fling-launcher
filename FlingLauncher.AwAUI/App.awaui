@@ -1,0 +1,241 @@
+@using FlingLauncher.Services
+
+<div class="@RootClass()">
+    <!-- Top bar -->
+    <div class="topbar">
+        <div class="brand">
+            <div class="logo-badge">
+                <text class="logo-f">F</text>
+                <text class="logo-l">L</text>
+            </div>
+            <div class="brand-text">
+                <text class="brand-title">@T("app.name")</text>
+                <text class="brand-sub">@T(OperatingSystem.IsWindows() ? "app.subtitle.windows" : "app.subtitle.linux")</text>
+            </div>
+        </div>
+        <div class="topbar-actions">
+            <Button id="lang-toggle" @onclick="ToggleLanguage">@_langBadge.Value</Button>
+            <Button id="theme-toggle" @onclick="ToggleTheme">@(_dark.Value ? "Light" : "Dark")</Button>
+            <Button id="refresh-lib" @onclick="RefreshLibrary">@T("topbar.refresh_library")</Button>
+        </div>
+    </div>
+
+    <!-- Main body -->
+    <div class="body">
+        <!-- Left rail -->
+        <div class="rail">
+            <div class="rail-header">
+                <text class="section-title">@T("rail.games")</text>
+                <text class="pill">@_games.Value.Count</text>
+            </div>
+            <div class="rail-list">
+                @foreach (var g in _games.Value)
+                {
+                    <div @key="g.Key" class="@RailItemClass(g)" @onclick="() => SelectGame(g)">
+                        <text class="rail-name">@g.Name</text>
+                        <div class="rail-meta">
+                            <text class="pill">@g.Kind</text>
+                            @if (g.Running)
+                            {
+                                <text class="pill pill-ok">@T("game.running_badge")</text>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+
+        <!-- Detail workspace -->
+        <div class="detail">
+            @if (_selected.Value is { } sel)
+            {
+                <div class="detail-header">
+                    <div class="detail-heading">
+                        <div class="detail-title-row">
+                            <text class="h1">@sel.Name</text>
+                            <text class="pill">@sel.Kind</text>
+                        </div>
+                        <text class="muted">@F("header.entry_subtitle", ("kind", sel.Kind))</text>
+                    </div>
+                    <Button @onclick="OpenFlingPage">@T("header.fling_page")</Button>
+                </div>
+
+                <!-- 4-Step Flow Stepper -->
+                <div class="stepper">
+                    <div class="@StepTabClass(0)" @onclick="() => _step.Value = 0">
+                        <div class="step-top">
+                            <text class="@StepDotClass(sel.Downloaded.Count > 0, false, _step.Value == 0)">1</text>
+                            <text class="step-title">@T("step.trainer.title")</text>
+                        </div>
+                        <text class="step-sub">@(sel.Downloaded.Count > 0 ? sel.Downloaded[0] : T("step.trainer.sub.find_download"))</text>
+                    </div>
+                    <div class="@StepTabClass(1)" @onclick="() => _step.Value = 1">
+                        <div class="step-top">
+                            <text class="@StepDotClass(sel.PrefixReady, !sel.PrefixReady, _step.Value == 1)">2</text>
+                            <text class="step-title">@T(OperatingSystem.IsWindows() ? "step.prefix.title_windows" : "step.prefix.title")</text>
+                        </div>
+                        <text class="step-sub">@(sel.PrefixReady ? T("step.prefix.sub.ready") : T("step.prefix.sub.missing"))</text>
+                    </div>
+                    <div class="@StepTabClass(2)" @onclick="() => _step.Value = 2">
+                        <div class="step-top">
+                            <text class="@StepDotClass(sel.Running, false, _step.Value == 2)">3</text>
+                            <text class="step-title">@T("step.game.title")</text>
+                        </div>
+                        <text class="step-sub">@(sel.Running ? T("step.game.sub.running") : T("step.game.sub.not_running"))</text>
+                    </div>
+                    <div class="@StepTabClass(3)" @onclick="() => _step.Value = 3">
+                        <div class="step-top">
+                            <text class="@StepDotClass(sel.AllReady, false, _step.Value == 3)">4</text>
+                            <text class="step-title">@T("step.launch.title")</text>
+                        </div>
+                        <text class="step-sub">@(sel.AllReady ? T("step.launch.sub.ready") : T("step.launch.sub.attach"))</text>
+                    </div>
+                </div>
+
+                <!-- Active Step Card -->
+                @if (_step.Value == 0)
+                {
+                    <div class="card">
+                        <div class="card-header">
+                            <text class="section-title">@T("trainer.heading")</text>
+                            <text class="pill">@_releases.Value.Count</text>
+                        </div>
+                        <div class="search-row">
+                            <input class="search-input"
+                                   @bind="_searchQuery"
+                                   placeholder="@F("trainer.search.placeholder_game", ("game", sel.Name))"
+                                   @onsubmit="SearchFling" />
+                            <Button IsAccent="true" @onclick="SearchFling">@T("trainer.search.button")</Button>
+                        </div>
+                        @if (_releases.Value.Count == 0)
+                        {
+                            <text class="muted">@T("trainer.releases.empty")</text>
+                        }
+                        else
+                        {
+                            <div class="list">
+                                @foreach (var rel in _releases.Value)
+                                {
+                                    <div @key="rel.DownloadUrl" class="list-row">
+                                        <text class="row-label">@rel.Label</text>
+                                    </div>
+                                }
+                            </div>
+                        }
+
+                        <div class="divider"></div>
+                        <text class="section-title">@T("trainer.downloaded.heading")</text>
+                        @if (sel.Downloaded.Count == 0)
+                        {
+                            <text class="muted">@T("trainer.downloaded.empty")</text>
+                        }
+                        else
+                        {
+                            <div class="list">
+                                @foreach (var dl in sel.Downloaded)
+                                {
+                                    <div @key="dl" class="list-row">
+                                        <text class="row-label">@dl</text>
+                                        <text class="pill pill-ok">@T("step.trainer.sub.ready")</text>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+                else if (_step.Value == 1)
+                {
+                    <div class="card">
+                        <div class="card-header">
+                            <text class="section-title">@T("prefix.heading")</text>
+                            <text class="@(sel.PrefixReady ? "pill pill-ok" : "pill pill-warn")">
+                                @(sel.PrefixReady ? T("prefix.badge.ready") : T("prefix.badge.missing"))
+                            </text>
+                        </div>
+                        <div class="kv-grid">
+                            <div class="kv-row">
+                                <text class="kv-key">@T("prefix.label.prefix")</text>
+                                <text class="mono">@sel.PrefixPath</text>
+                            </div>
+                            <div class="kv-row">
+                                <text class="kv-key">@T("prefix.label.proton")</text>
+                                <text class="mono">@sel.ProtonPath</text>
+                            </div>
+                            <div class="kv-row">
+                                <text class="kv-key">.NET 4.8</text>
+                                <text class="@(sel.DotNetReady ? "pill pill-ok" : "pill pill-warn")">
+                                    @(sel.DotNetReady ? T("prefix.indicator.present") : T("prefix.indicator.missing"))
+                                </text>
+                            </div>
+                            <div class="kv-row">
+                                <text class="kv-key">VC++ 2022</text>
+                                <text class="@(sel.VcReady ? "pill pill-ok" : "pill pill-warn")">
+                                    @(sel.VcReady ? T("prefix.indicator.present") : T("prefix.indicator.missing"))
+                                </text>
+                            </div>
+                        </div>
+                        <text class="muted">@sel.PrefixDiag</text>
+                    </div>
+                }
+                else if (_step.Value == 2)
+                {
+                    <div class="card">
+                        <div class="card-header">
+                            <text class="section-title">@T("game.heading")</text>
+                            @if (sel.Running)
+                            {
+                                <text class="pill pill-ok">@T("game.running_badge")</text>
+                            }
+                        </div>
+                        <text class="muted">
+                            @(sel.Running
+                                ? F("game.desc.running", ("game", sel.Name))
+                                : F("game.desc.start", ("game", sel.Name)))
+                        </text>
+                        <div class="btn-row">
+                            <Button IsAccent="!sel.Running">@(sel.Running ? T("game.start.running") : T("game.start.steam"))</Button>
+                            @if (sel.Running)
+                            {
+                                <Button @onclick="() => _step.Value = 3">@T("game.continue_to_launch")</Button>
+                            }
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="card">
+                        <text class="section-title">@T("launch.heading")</text>
+                        <text class="sig-line">@sel.Name @(sel.Downloaded.Count > 0 ? $"— {sel.Downloaded[0]}" : "")</text>
+                        <div class="checklist">
+                            <text class="@(sel.Downloaded.Count > 0 ? "check-ok" : "muted")">
+                                @(sel.Downloaded.Count > 0 ? F("launch.check.trainer_ready", ("label", sel.Downloaded[0])) : T("launch.check.trainer_none"))
+                            </text>
+                            <text class="@(sel.PrefixReady ? "check-ok" : "check-warn")">
+                                @(sel.PrefixReady ? T("launch.check.prefix_ready") : F("launch.check.prefix_not_ready", ("summary", T("step.prefix.sub.missing"))))
+                            </text>
+                            <text class="@(sel.Running ? "check-ok" : "muted")">
+                                @(sel.Running ? F("launch.check.game_running", ("game", sel.Name)) : T("launch.check.game_not_running"))
+                            </text>
+                        </div>
+                        <div class="btn-row">
+                            <Button IsAccent="true">@T("launch.action.run")</Button>
+                        </div>
+                    </div>
+                }
+            }
+            else
+            {
+                <div class="card">
+                    <text class="h1">@T("header.library")</text>
+                    <text class="muted">@T("header.empty_subtitle")</text>
+                </div>
+            }
+        </div>
+    </div>
+
+    <!-- Status footer -->
+    <div class="footer">
+        <text class="footer-status">@_status.Value</text>
+        <text class="footer-hint">AwAUI 0.2.19 Prototype · Pure C# NativeAOT</text>
+    </div>
+</div>
