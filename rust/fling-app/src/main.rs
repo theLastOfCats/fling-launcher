@@ -1,35 +1,35 @@
+mod model;
+mod theme;
+mod workbench;
+
 use gpui::{
-    App, AppContext, Bounds, Context, IntoElement, ParentElement, QuitMode, Render, Styled,
-    TaskExt, Window, WindowBounds, WindowOptions, div, px, rgb, size,
+    App, AppContext, Bounds, QuitMode, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px,
+    size,
 };
 use gpui_platform::application;
-
-struct Workbench;
-
-impl Render for Workbench {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .flex()
-            .justify_center()
-            .items_center()
-            .bg(rgb(0x1e1e2e))
-            .text_color(rgb(0xe5e5e5))
-            .child("FLiNG Launcher — GPUI rewrite scaffold")
-    }
-}
+use workbench::Workbench;
 
 fn main() {
     application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx: &mut App| {
-            let bounds = Bounds::centered(None, size(px(1160.), px(740.)), cx);
+            let bounds = Bounds::centered(None, size(px(1140.), px(736.)), cx);
             cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    titlebar: Some(TitlebarOptions {
+                        title: Some("FLiNG Launcher".into()),
+                        ..Default::default()
+                    }),
+                    app_id: Some("fling-launcher".to_string()),
+                    window_min_size: Some(size(px(920.), px(580.))),
                     ..Default::default()
                 },
-                |_, cx| cx.new(|_| Workbench),
+                |window, cx| {
+                    let view = cx.new(|cx| Workbench::new(window, cx));
+                    view.update(cx, |view, cx| view.start(cx));
+                    view
+                },
             )
             .detach_and_log_err(cx);
             cx.activate(true);
