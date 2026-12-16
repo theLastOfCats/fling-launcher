@@ -18,12 +18,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="AwAUI" Version="0.2.19" />
-    <PackageReference Include="AwAUI.Markup" Version="0.2.19" PrivateAssets="all" />
-    <PackageReference Include="AwAUI.Desktop" Version="0.2.19" />
-    <PackageReference Include="AwAUI.Desktop.Linux" Version="0.2.19" />
-    <PackageReference Include="AwAUI.Desktop.Windows" Version="0.2.19" />
-    <PackageReference Include="AwAUI.Headless" Version="0.2.19" />
+    <PackageReference Include="AwAUI" Version="0.2.21" />
+    <PackageReference Include="AwAUI.Markup" Version="0.2.21" PrivateAssets="all" />
+    <PackageReference Include="AwAUI.Desktop" Version="0.2.21" />
+    <PackageReference Include="AwAUI.Desktop.Linux" Version="0.2.21" />
+    <PackageReference Include="AwAUI.Desktop.Windows" Version="0.2.21" />
+    <PackageReference Include="AwAUI.Headless" Version="0.2.21" />
   </ItemGroup>
 
 </Project>

@@ -118,6 +118,8 @@
                             {
                                 <UI.Svg Document="Icons.Check" Width="10" Height="10" />
                             }
+                            <!-- verified trainer: check icon -->
+                            @* razor comment between branches *@
                             else
                             {
                                 <text class="dot-num">1</text>
@@ -293,7 +295,9 @@
                 </div>
             }
 
-            @if (_step.Value == FlowStep.Prefix)
+            <!-- Step 2: Prefix -->
+            @* razor step comment *@
+            else if (_step.Value == FlowStep.Prefix)
             {
                 <div class="card">
                     <div class="card-header">
@@ -350,7 +354,8 @@
                 </div>
             }
 
-            @if (_step.Value == FlowStep.Game)
+            <!-- Step 3: Game -->
+            else if (_step.Value == FlowStep.Game)
             {
                 <div class="card">
                     <div class="card-header">
@@ -377,7 +382,8 @@
                 </div>
             }
 
-            @if (_step.Value == FlowStep.Launch)
+            <!-- Step 4: Launch -->
+            else if (_step.Value == FlowStep.Launch)
             {
                 <div class="card card-elevated">
                     <text class="section-title">@T("launch.heading")</text>

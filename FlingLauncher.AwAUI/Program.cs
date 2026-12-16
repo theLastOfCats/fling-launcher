@@ -33,29 +33,6 @@ return AwAppBuilder.Create()
     .ConfigureHost((host, ctx) =>
     {
         host.UseFluentTheme();
-        // Work around AwAUI.Wayland 0.2.19 deadlock on KWin/Wayland:
-        // UIHost renders frame 1 before xdg_surface.configure arrives; then OnXdgSurfaceConfigure
-        // arms wl_surface.frame() + commit() with no attached buffer. KWin never fires frame callbacks
-        // for an unmapped surface. Kicking a post-configure frame attaches the first buffer so KWin
-        // maps the window and unblocks wl_surface.frame callbacks.
-        if (OperatingSystem.IsLinux() && ctx.Platform.GetType().Name.Contains("Wayland", StringComparison.Ordinal))
-        {
-            _ = Task.Run(async () =>
-            {
-                foreach (var delayMs in new[] { 60, 180, 450 })
-                {
-                    await Task.Delay(delayMs).ConfigureAwait(false);
-                    if (host.LastFrame.Frame >= 3) return;
-                    host.Dispatcher?.Post(() =>
-                    {
-                        if (host.LastFrame.Frame >= 3) return;
-                        var sz = host.Window.ClientSize;
-                        host.Window.Invalidate(new Rect(0, 0, Math.Max(1, sz.Width), Math.Max(1, sz.Height)));
-                        ((IWindowEvents)host).OnFrame(TimeSpan.FromMilliseconds(16));
-                    });
-                }
-            });
-        }
     })
     .Run<FlingAwApplication>(args);
 
