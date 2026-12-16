@@ -372,7 +372,9 @@ impl ParsedUrl {
     }
 }
 
-fn normalize_absolute_url(input: &str) -> Option<String> {
+/// Canonicalizes an absolute URL the way the C# `new Uri(rawUrl)` did
+/// (scheme/host lowercase, default port dropped, dot-segments removed).
+pub fn normalize_absolute_url(input: &str) -> Option<String> {
     parse_absolute_url(input).map(|parsed| parsed.canonical())
 }
 
