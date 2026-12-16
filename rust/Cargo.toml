@@ -1,0 +1,11 @@
+[workspace]
+resolver = "2"
+members = ["fling-core", "fling-app"]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+license = "MIT"
+
+[profile.release]
+lto = "thin"
