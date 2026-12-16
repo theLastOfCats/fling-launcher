@@ -14,7 +14,6 @@
     <RepositoryType>git</RepositoryType>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <PublishAot>true</PublishAot>
-    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
     <ApplicationIcon>..\packaging\fling-launcher.ico</ApplicationIcon>
   </PropertyGroup>
@@ -26,16 +25,11 @@
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.2.0" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
-    <PackageReference Include="Avalonia.X11" Version="12.2.0" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\FlingLauncher.Core\FlingLauncher.Core.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
   </ItemGroup>
 
   <ItemGroup>

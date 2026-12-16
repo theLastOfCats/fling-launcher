@@ -14,23 +14,7 @@ internal static class Program
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
-    public static AppBuilder BuildAvaloniaApp()
-    {
-        // Software rendering by default on Linux/X11: the workbench UI is
-        // static text and lists, while the GL path pulls Mesa + libLLVM
-        // (~50 MB RSS) into the process for nothing. FLING_RENDER_MODE=gl
-        // restores the GPU path. Measured: 183 -> 95 MB RSS, idle CPU same.
-        var gl = string.Equals(
-            Environment.GetEnvironmentVariable("FLING_RENDER_MODE"), "gl",
-            StringComparison.OrdinalIgnoreCase);
-        return AppBuilder.Configure<App>()
-            .UsePlatformDetect()
-            .With(new X11PlatformOptions
-            {
-                RenderingMode = gl
-                    ? new[] { X11RenderingMode.Glx, X11RenderingMode.Software }
-                    : new[] { X11RenderingMode.Software },
-            })
-            .LogToTrace();
-    }
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>()
+        .UsePlatformDetect()
+        .LogToTrace();
 }
