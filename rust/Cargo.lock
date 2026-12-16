@@ -1483,6 +1483,7 @@ name = "fling-app"
 version = "0.2.0"
 dependencies = [
  "fling-core",
+ "futures",
  "gpui",
  "gpui_platform",
 ]

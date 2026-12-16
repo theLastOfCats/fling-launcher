@@ -27,6 +27,7 @@ use fling_core::proc::{self, RunningTarget};
 use fling_core::proton::{self, RuntimeStatus};
 use fling_core::steam::{self, SteamScan};
 use fling_core::validation;
+use futures::StreamExt;
 use gpui::{ClickEvent, Context, FocusHandle, KeyDownEvent, Window};
 
 use crate::model::{GameRow, WorkbenchModel};
@@ -300,10 +301,15 @@ impl Workbench {
         window.focus(&focus_handle, cx);
 
         let pending_exits: Arc<Mutex<Vec<ExitEvent>>> = Arc::new(Mutex::new(Vec::new()));
+        // Exit wakeup channel: the process-wait thread pushes the event and
+        // signals here, so exit handling is immediate (like the C# Exited
+        // event posting to the UI thread) while idle stays at zero wakeups.
+        let (exit_tx, mut exit_rx) = futures::channel::mpsc::unbounded::<()>();
         let host = Arc::new(ProcessHost::new());
         {
             let weak_host = Arc::downgrade(&host);
             let pending = pending_exits.clone();
+            let exit_tx = exit_tx.clone();
             host.set_on_exited(Some(Arc::new(move |child, code| {
                 let tail = weak_host
                     .upgrade()
@@ -316,22 +322,30 @@ impl Workbench {
                         tail,
                     });
                 }
+                let _ = exit_tx.unbounded_send(());
             })));
         }
 
         let pending = pending_exits.clone();
         cx.spawn(async move |this, cx| {
-            // Mirrors the C# 3 s DispatcherTimer: one wake per probe interval.
-            // Process-exit events are drained here, so exit handling lags the
-            // spawn callback by at most one interval (status text only).
             loop {
-                cx.background_executor()
-                    .timer(Duration::from_secs(3))
-                    .await;
+                // Race the 3 s probe timer (C# DispatcherTimer) against the
+                // exit wakeup channel (C# ProcessHost.Exited event).
+                let timer = cx.background_executor().timer(Duration::from_secs(3));
+                futures::pin_mut!(timer);
+                let next_exit = exit_rx.next();
+                futures::pin_mut!(next_exit);
+                let probe = match futures::future::select(timer, next_exit).await {
+                    futures::future::Either::Left(_) => true,
+                    futures::future::Either::Right(_) => false,
+                };
                 let exits: Vec<ExitEvent> = pending
                     .lock()
                     .map(|mut queue| queue.drain(..).collect())
                     .unwrap_or_default();
+                if exits.is_empty() && !probe {
+                    continue;
+                }
                 let alive = this
                     .update(cx, |this, cx| {
                         let mut changed = false;
@@ -341,8 +355,10 @@ impl Workbench {
                                 changed = true;
                             }
                         }
-                        // C# early-returns here when nothing is selected.
-                        this.on_running_timer(cx);
+                        if probe {
+                            // C# early-returns here when nothing is selected.
+                            this.on_running_timer(cx);
+                        }
                         if changed {
                             cx.notify();
                         }
