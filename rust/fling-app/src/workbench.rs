@@ -321,17 +321,17 @@ impl Workbench {
 
         let pending = pending_exits.clone();
         cx.spawn(async move |this, cx| {
-            let mut ticks: u32 = 0;
+            // Mirrors the C# 3 s DispatcherTimer: one wake per probe interval.
+            // Process-exit events are drained here, so exit handling lags the
+            // spawn callback by at most one interval (status text only).
             loop {
                 cx.background_executor()
-                    .timer(Duration::from_millis(100))
+                    .timer(Duration::from_secs(3))
                     .await;
                 let exits: Vec<ExitEvent> = pending
                     .lock()
                     .map(|mut queue| queue.drain(..).collect())
                     .unwrap_or_default();
-                ticks = ticks.wrapping_add(1);
-                let timer_tick = ticks % 30 == 0;
                 let alive = this
                     .update(cx, |this, cx| {
                         let mut changed = false;
@@ -341,9 +341,8 @@ impl Workbench {
                                 changed = true;
                             }
                         }
-                        if timer_tick {
-                            this.on_running_timer(cx);
-                        }
+                        // C# early-returns here when nothing is selected.
+                        this.on_running_timer(cx);
                         if changed {
                             cx.notify();
                         }
