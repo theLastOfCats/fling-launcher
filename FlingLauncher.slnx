@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="FlingLauncher.AwAUI/FlingLauncher.AwAUI.csproj" />
   <Project Path="FlingLauncher.Cli/FlingLauncher.Cli.csproj" />
   <Project Path="FlingLauncher.Core/FlingLauncher.Core.csproj" />
   <Project Path="FlingLauncher.Tests/FlingLauncher.Tests.csproj" />

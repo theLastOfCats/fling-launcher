@@ -411,20 +411,8 @@ public sealed class AddGameDialog : Window
         return folders.FirstOrDefault()?.TryGetLocalPath();
     }
 
-    internal static string SuggestGameName(string exePath)
-    {
-        var stem = IOPath.GetFileNameWithoutExtension(exePath)?.Trim() ?? "";
-        var generic = stem.Equals("game", StringComparison.OrdinalIgnoreCase)
-            || stem.Equals("launcher", StringComparison.OrdinalIgnoreCase)
-            || stem.Equals("start", StringComparison.OrdinalIgnoreCase)
-            || stem.Equals("play", StringComparison.OrdinalIgnoreCase);
-        if (generic || stem.Length == 0)
-        {
-            var parent = IOPath.GetFileName(IOPath.GetDirectoryName(exePath) ?? "");
-            if (!string.IsNullOrWhiteSpace(parent)) return parent;
-        }
-        return stem.Replace('_', ' ');
-    }
+    internal static string SuggestGameName(string exePath) =>
+        LocalGameValidation.SuggestGameName(exePath);
 
     // ---- Dynamic visibility ----
 
@@ -587,80 +575,12 @@ public sealed class AddGameDialog : Window
         _errorBanner.IsVisible = false;
     }
 
-    internal static bool TryAbsoluteExe(string? raw, out string path, out string error)
-    {
-        path = raw?.Trim() ?? "";
-        error = "";
-        if (path.Length == 0 || !IOPath.IsPathRooted(path) || !File.Exists(path))
-        {
-            error = Localization.T("add_game.err.exe_abs");
-            return false;
-        }
-        if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-        {
-            error = Localization.T("add_game.err.exe_ext");
-            return false;
-        }
-        path = IOPath.GetFullPath(path);
-        return true;
-    }
+    internal static bool TryAbsoluteExe(string? raw, out string path, out string error) =>
+        LocalGameValidation.TryAbsoluteExe(raw, out path, out error);
 
     internal static bool IsValidExistingPrefix(string prefix) =>
-        TryNormalizeExistingPrefix(prefix, out _, out _);
+        LocalGameValidation.TryNormalizeExistingPrefix(prefix, out _, out _);
 
-    /// <summary>Validates an existing prefix directory and normalizes compatdata wrappers to their inner pfx.
-    /// Accepts standard Wine/Proton prefixes (drive_c + system.reg, with or without an inner pfx -> . symlink)
-    /// as well as Steam/UMU compatdata folders holding pfx/drive_c + pfx/system.reg.</summary>
-    internal static bool TryNormalizeExistingPrefix(string prefix, out string canonical, out string error)
-    {
-        canonical = "";
-        error = "";
-        if (string.IsNullOrWhiteSpace(prefix) || !IOPath.IsPathRooted(prefix) || !Directory.Exists(prefix))
-        {
-            error = Localization.T("add_game.err.prefix_abs");
-            return false;
-        }
-        var rootFull = LinuxProcess.Canonical(prefix);
-        if (rootFull is null)
-        {
-            error = Localization.T("add_game.err.prefix_resolve");
-            return false;
-        }
-
-        // Case 1: direct Wine/Proton prefix (drive_c + system.reg)
-        if (Directory.Exists(IOPath.Combine(rootFull, "drive_c"))
-            && File.Exists(IOPath.Combine(rootFull, "system.reg")))
-        {
-            var innerPfx = IOPath.Combine(rootFull, "pfx");
-            if (File.Exists(innerPfx) || Directory.Exists(innerPfx))
-            {
-                var info = Directory.Exists(innerPfx) ? (FileSystemInfo)new DirectoryInfo(innerPfx) : new FileInfo(innerPfx);
-                var target = info.LinkTarget is not null
-                    ? info.ResolveLinkTarget(returnFinalTarget: true)?.FullName
-                    : innerPfx;
-                var resolved = target is null ? null : LinuxProcess.Canonical(target);
-                if (!string.Equals(resolved, rootFull, StringComparison.Ordinal))
-                {
-                    error = Localization.T("add_game.err.prefix_inner_pfx");
-                    return false;
-                }
-            }
-            canonical = rootFull;
-            return true;
-        }
-
-        // Case 2: compatdata wrapper containing pfx/{drive_c, system.reg}
-        var nestedPfx = IOPath.Combine(rootFull, "pfx");
-        var nestedCanonical = LinuxProcess.Canonical(nestedPfx);
-        if (nestedCanonical is not null
-            && Directory.Exists(IOPath.Combine(nestedCanonical, "drive_c"))
-            && File.Exists(IOPath.Combine(nestedCanonical, "system.reg")))
-        {
-            canonical = nestedCanonical;
-            return true;
-        }
-
-        error = Localization.T("add_game.err.prefix_missing_files");
-        return false;
-    }
+    internal static bool TryNormalizeExistingPrefix(string prefix, out string canonical, out string error) =>
+        LocalGameValidation.TryNormalizeExistingPrefix(prefix, out canonical, out error);
 }

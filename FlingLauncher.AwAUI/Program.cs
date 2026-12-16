@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using AwAUI;
 using AwAUI.Desktop;
 using AwAUI.Desktop.Linux;
@@ -39,21 +38,22 @@ static int RenderHeadlessScreenshot(string[] args, string outputPath)
     string lang = Option(args, "--lang") ?? "en";
     bool dark = !string.Equals(Option(args, "--theme"), "light", StringComparison.OrdinalIgnoreCase);
     bool seedDemo = Array.IndexOf(args, "--demo") >= 0;
-    int step = int.TryParse(Option(args, "--step"), out var s) ? s : 0;
+    int stepNum = int.TryParse(Option(args, "--step"), out var s) ? Math.Clamp(s, 0, 3) : 0;
+    string? modal = Option(args, "--modal");
 
     Localization.Current.SetLanguage(lang, save: false);
 
     var platform = new HeadlessPlatform { DefaultScale = 1.0 };
     var window = (HeadlessWindow)platform.CreateWindow(new WindowOptions
     {
-        Title = "FLiNG Launcher (AwAUI)",
+        Title = Localization.T("app.name"),
         Size = new Size(1160, 740),
     });
     using var renderer = new SoftwareRenderBackend();
     var clock = new ManualUIClock();
     int errors = 0;
 
-    var app = new FlingAwApplication(dark, seedDemo, step);
+    var app = new FlingAwApplication(dark, seedDemo, (FlowStep)stepNum, modal);
     var lifetime = new SingleViewApplicationLifetime(window, platform, renderer, CreateTextEngine())
     {
         HostConfiguring = host =>
@@ -80,7 +80,7 @@ static int RenderHeadlessScreenshot(string[] args, string outputPath)
     var full = Path.GetFullPath(outputPath);
     Directory.CreateDirectory(Path.GetDirectoryName(full)!);
     PngCodec.Save(fb, full);
-    Console.WriteLine($"Rendered {full} ({fb.Width}x{fb.Height}, lang={lang}, dark={dark}, errors={errors})");
+    Console.WriteLine($"Rendered {full} ({fb.Width}x{fb.Height}, lang={lang}, dark={dark}, step={stepNum}, modal={modal ?? "none"}, errors={errors})");
     return errors == 0 ? 0 : 1;
 }
 
@@ -90,6 +90,8 @@ static TextEngine CreateTextEngine()
     foreach (var candidate in new[]
     {
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
         "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
         "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
     })
@@ -112,23 +114,25 @@ namespace FlingLauncher.AwAUI
     {
         readonly bool _initialDark;
         readonly bool _seedDemo;
-        readonly int _initialStep;
+        readonly FlowStep _initialStep;
+        readonly string? _initialModal;
 
         public FlingAwApplication()
-            : this(UiTheme.Load() != "light", seedDemo: false, initialStep: 0)
+            : this(UiTheme.Load() != "light", seedDemo: false, initialStep: FlowStep.Trainer, initialModal: null)
         {
         }
 
-        public FlingAwApplication(bool initialDark, bool seedDemo, int initialStep)
+        public FlingAwApplication(bool initialDark, bool seedDemo, FlowStep initialStep, string? initialModal = null)
         {
             _initialDark = initialDark;
             _seedDemo = seedDemo;
             _initialStep = initialStep;
+            _initialModal = initialModal;
         }
 
         public override void OnFrameworkInitializationCompleted()
         {
-            var view = new App(_initialDark, _seedDemo, _initialStep);
+            var view = new App(_initialDark, _seedDemo, _initialStep, _initialModal);
             switch (Lifetime)
             {
                 case DesktopApplicationLifetime desktop:
@@ -136,6 +140,9 @@ namespace FlingLauncher.AwAUI
                     {
                         Title = Localization.T("app.name"),
                         Size = new Size(1160, 740),
+                        MinWidth = 920,
+                        MinHeight = 580,
+                        StartupLocation = WindowStartupLocation.CenterScreen,
                     })
                     {
                         Content = view,
