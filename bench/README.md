@@ -43,6 +43,30 @@ bench/measure-footprint.sh \
   gpui=$HOME/checkouts/gpui-rewrite/rust/target/release/fling-app
 ```
 
+## Results (2026-12-20, KDE/Wayland, this workstation)
+
+Startup (exec → mapped, ms, 3 runs, median):
+
+| Build | Runs | Median |
+|---|---|---|
+| Avalonia AOT | 100 / 105 / 93 | 100 |
+| AwAUI AOT | 121 / 129 / 127 | 127 |
+| Rust/GPUI | 210 / 188 / 194 | 194 |
+
+Idle footprint (window open, shipped forms, 10 s CPU sample):
+
+| | Avalonia AOT | AwAUI AOT | Rust/GPUI |
+|---|---|---|---|
+| RSS / PSS | 100336 / 94312 kB | 129800 / 120434 kB | 130184 / 122039 kB |
+| Idle CPU (ticks/10 s) | 0 | 0 | 19 |
+| Threads | 12 | 18 | 37 |
+| Binary size (du) | 27 MB | 20 MB | 44 MB |
+
+Anomaly: GPUI idle CPU measured 19 ticks/10 s here vs 0 on 2026-12-16 with the
+same protocol. Binary is the 2026-12-16 `cargo --release` build from the
+gpui-rewrite checkout; cause not verified — first suspect is the running-probe
+loop in `rust/fling-app/src/workbench.rs` (3 s timer by design).
+
 ## Historical results (2026-12-16, KDE/Wayland, this workstation)
 
 Startup (exec → mapped, ms, 3 runs):
