@@ -8,7 +8,8 @@
 #     awaui=FlingLauncher.AwAUI/bin/Release/net10.0/linux-x64/publish/FlingLauncher.AwAUI \
 #     gpui=$HOME/checkouts/gpui-rewrite/rust/target/release/fling-app
 #
-# Env: SETTLE_S (wait before first sample, default 1),
+# Env: SETTLE_S (wait before first sample, default 3 — 1 s proved too short:
+# cold-start tail work can land after it and masquerade as idle CPU),
 #      IDLE_S  (sample interval for CPU delta, default 10)
 #
 # Protocol: launch detached, sample /proc/<pid> at SETTLE_S and again after
@@ -22,7 +23,7 @@
 # AOT (183 MB) differ materially.
 set -u
 
-SETTLE_S="${SETTLE_S:-1}"
+SETTLE_S="${SETTLE_S:-3}"
 IDLE_S="${IDLE_S:-10}"
 
 die() { echo "measure-footprint: $*" >&2; exit 1; }

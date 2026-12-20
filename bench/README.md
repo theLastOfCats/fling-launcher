@@ -32,9 +32,10 @@ bench/measure-startup.sh \
 
 ## Idle footprint — `measure-footprint.sh`
 
-Launch detached, sample `/proc/<pid>` (`VmRSS`, `Threads`, `Rss`/`Pss` from
-`smaps_rollup`, CPU ticks = stat fields 14+15) at ~1 s and ~11 s; CPU delta over
-10 s. Process killed afterwards.
+Launch detached, let it settle (default 3 s — see the GPUI note under the
+2026-12-20 results), then sample `/proc/<pid>` (`VmRSS`, `Threads`, `Rss`/`Pss`
+from `smaps_rollup`, CPU ticks = stat fields 14+15) twice 10 s apart; CPU delta
+over 10 s. Process killed afterwards.
 
 ```sh
 bench/measure-footprint.sh \
@@ -58,14 +59,17 @@ Idle footprint (window open, shipped forms, 10 s CPU sample):
 | | Avalonia AOT | AwAUI AOT | Rust/GPUI |
 |---|---|---|---|
 | RSS / PSS | 100336 / 94312 kB | 129800 / 120434 kB | 130184 / 122039 kB |
-| Idle CPU (ticks/10 s) | 0 | 0 | 19 |
+| Idle CPU (ticks/10 s) | 0 | 0 | 0 |
 | Threads | 12 | 18 | 37 |
 | Binary size (du) | 27 MB | 20 MB | 44 MB |
 
-Anomaly: GPUI idle CPU measured 19 ticks/10 s here vs 0 on 2026-12-16 with the
-same protocol. Binary is the 2026-12-16 `cargo --release` build from the
-gpui-rewrite checkout; cause not verified — first suspect is the running-probe
-loop in `rust/fling-app/src/workbench.rs` (3 s timer by design).
+Note on GPUI idle CPU: the first 2026-12-20 run recorded 19 ticks/10 s. Three
+reruns (including `SETTLE_S=5`) and a 30 s per-2 s tick trace all read 0 after
+startup — the 19 was cold-start tail work landing between the 1 s and 11 s
+samples, not idle burn. The running-probe loop (`workbench.rs`, 3 s timer)
+fires ~10 times in such a trace at under a tick total. Lesson: if a footprint
+run shows nonzero idle ticks, rerun before believing it; the script's default
+settle is now 3 s.
 
 ## Historical results (2026-12-16, KDE/Wayland, this workstation)
 
