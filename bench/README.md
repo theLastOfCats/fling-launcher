@@ -1,0 +1,70 @@
+# FlingLauncher benchmarks
+
+Repeatable measurements for the shipped builds. Scripts assume this KDE/Wayland
+workstation; results are only comparable within the same machine/session.
+
+## Builds under test (shipped forms only)
+
+| Build | Binary | How to produce |
+|---|---|---|
+| Avalonia AOT | `FlingLauncher/bin/Release/net10.0/linux-x64/publish/FlingLauncher` | `dotnet publish FlingLauncher -c Release -r linux-x64` (`PublishAot=true`) |
+| AwAUI AOT | `FlingLauncher.AwAUI/bin/Release/net10.0/linux-x64/publish/FlingLauncher.AwAUI` | `dotnet publish FlingLauncher.AwAUI -c Release -r linux-x64` (experiment/awaui branch) |
+| Rust/GPUI | `rust/target/release/fling-app` (gpui-rewrite checkout) | `cargo build --release` |
+
+Never measure the JIT form (`dotnet FlingLauncher.dll`, the `bin/Release/net10.0`
+directory with all-RID `runtimes/`): JIT idle RSS was 243 MB vs 183 MB shipped AOT.
+The `FlingLauncher.dbg` / `FlingLauncher.AwAUI.dbg` companions are not shipped.
+
+## Startup latency — `measure-startup.sh`
+
+KDE/Wayland only (`qdbus6` + `journalctl --user`). Installs a one-shot KWin
+`windowAdded` hook that prints `FLINGWIN <epoch-ms>` when a window with caption
+containing `FLiNG` maps; latency = that timestamp − shell `t0` at exec.
+3 runs per binary, window killed between runs, median reported. First run can be
+cold (page cache, Vulkan init); compare warm medians.
+
+```sh
+bench/measure-startup.sh \
+  avalonia=FlingLauncher/bin/Release/net10.0/linux-x64/publish/FlingLauncher \
+  awaui=FlingLauncher.AwAUI/bin/Release/net10.0/linux-x64/publish/FlingLauncher.AwAUI \
+  gpui=$HOME/checkouts/gpui-rewrite/rust/target/release/fling-app
+```
+
+## Idle footprint — `measure-footprint.sh`
+
+Launch detached, sample `/proc/<pid>` (`VmRSS`, `Threads`, `Rss`/`Pss` from
+`smaps_rollup`, CPU ticks = stat fields 14+15) at ~1 s and ~11 s; CPU delta over
+10 s. Process killed afterwards.
+
+```sh
+bench/measure-footprint.sh \
+  avalonia=FlingLauncher/bin/Release/net10.0/linux-x64/publish/FlingLauncher \
+  awaui=FlingLauncher.AwAUI/bin/Release/net10.0/linux-x64/publish/FlingLauncher.AwAUI \
+  gpui=$HOME/checkouts/gpui-rewrite/rust/target/release/fling-app
+```
+
+## Historical results (2026-12-16, KDE/Wayland, this workstation)
+
+Startup (exec → mapped, ms, 3 runs):
+
+| Build | Runs | Median |
+|---|---|---|
+| Avalonia AOT | 205 / 203 / 177 | ~203 |
+| AwAUI AOT | 172 / 162 / 160 | ~162 |
+| Rust/GPUI | 634 (cold) / 243 / 238 | ~240 warm |
+
+Idle footprint (window open, shipped forms):
+
+| | Avalonia AOT | AwAUI AOT | Rust/GPUI |
+|---|---|---|---|
+| RSS / PSS | 183 / 172 MB | 128 / 123 MB | 132 / 128 MB |
+| Idle CPU (ticks/10 s) | 0 | 1 | 0 |
+| Threads | 24 | 18 | 37 |
+| Shipped size | 27 MB + 14 MB native libs ≈ 41 MB | 19 MB single binary | 45 MB unstripped |
+
+Note: after the Linux/X11 software-rendering default, Avalonia AOT idle RSS
+dropped 183 → 114 MB (`Default to software rendering on Linux/X11`).
+
+Traps: GPUI idle CPU depends on the 3 s timer in the running-probe loop of
+`rust/fling-app/src/workbench.rs` (a 100 ms poll version cost 9 ticks/10 s).
+All warm starts < 250 ms; 40–80 ms differences are below perception for a launcher.
