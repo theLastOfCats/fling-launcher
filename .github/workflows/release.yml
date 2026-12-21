@@ -117,6 +117,8 @@ jobs:
           cp packaging/fling-launcher-256.png "$APPDIR/.DirIcon"
           cp packaging/fling-launcher-256.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/fling-launcher.png"
           cp packaging/fling-launcher.svg "$APPDIR/usr/share/icons/hicolor/scalable/apps/fling-launcher.svg"
+          mkdir -p "$APPDIR/usr/share/metainfo"
+          cp packaging/fling-launcher.appdata.xml "$APPDIR/usr/share/metainfo/fling-launcher.appdata.xml"
           cat <<'EOF' > "$APPDIR/AppRun"
           #!/bin/sh
           HERE="$(dirname "$(readlink -f "$0")")"
@@ -125,6 +127,7 @@ jobs:
           EOF
           chmod +x "$APPDIR/AppRun"
 
+          chmod -R a+rX "$APPDIR"
           curl -fsSL -o appimagetool-x86_64.AppImage \
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool-x86_64.AppImage
@@ -147,7 +150,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: "npm"

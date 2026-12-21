@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>fling-launcher</id>
+  <name>FLiNG Launcher</name>
+  <summary>Independent FLiNG standalone trainer workbench for Linux</summary>
+  <description>
+    <p>FLiNG Launcher is an independent workbench for FLiNG standalone trainers on Linux and Windows: discover games from Steam, download and verify trainers from the FLiNG catalog, install them into managed Wine/Proton prefixes (UMU, Faugus, or local Wine), and launch or attach them run-in-prefix.</p>
+  </description>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer>
+    <name>theLastOfCats</name>
+  </developer>
+  <launchable type="desktop-id">fling-launcher.desktop</launchable>
+  <provides>
+    <binary>FlingLauncher</binary>
+  </provides>
+  <categories>
+    <category>Game</category>
+    <category>Utility</category>
+  </categories>
+</component>

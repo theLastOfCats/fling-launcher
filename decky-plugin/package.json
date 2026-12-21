@@ -13,6 +13,11 @@
     "@decky/api": "^1.2.0",
     "@decky/ui": "^5.0.2"
   },
+  "overrides": {
+    "@decky/rollup": {
+      "minimatch": "^11.0.8"
+    }
+  },
   "devDependencies": {
     "@decky/rollup": "^1.0.0",
     "@types/react": "^19.3.3",
