@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>fling-launcher</id>
+  <id>io.github.thelastofcats.fling-launcher</id>
   <name>FLiNG Launcher</name>
   <summary>Independent FLiNG standalone trainer workbench for Linux</summary>
   <description>
@@ -9,9 +9,11 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <developer>
+    <id>io.github.thelastofcats</id>
     <name>theLastOfCats</name>
   </developer>
-  <launchable type="desktop-id">fling-launcher.desktop</launchable>
+  <url type="homepage">https://github.com/theLastOfCats/fling-launcher</url>
+  <launchable type="desktop-id">io.github.thelastofcats.fling-launcher.desktop</launchable>
   <provides>
     <binary>FlingLauncher</binary>
   </provides>
