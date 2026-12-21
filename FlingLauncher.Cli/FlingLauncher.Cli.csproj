@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>fling-launcher-cli</AssemblyName>
     <RootNamespace>FlingLauncher.CliApp</RootNamespace>
-    <Version>0.2.0</Version>
+    <Version>0.2.1</Version>
     <Product>FLiNG Launcher CLI</Product>
     <Description>Standalone headless NativeAOT CLI for FLiNG Launcher (no GUI or graphics libraries required).</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
