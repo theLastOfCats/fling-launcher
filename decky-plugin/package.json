@@ -1,6 +1,6 @@
 {
   "name": "fling-launcher-decky",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Thin Decky Loader frontend for FLiNG Launcher NativeAOT CLI",
   "license": "MIT",
   "type": "module",

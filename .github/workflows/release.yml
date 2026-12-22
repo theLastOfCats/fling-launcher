@@ -54,7 +54,7 @@ jobs:
             VERSION="${TAG#v}"
           else
             TAG="dev-${GITHUB_SHA::7}"
-            VERSION="0.2.1-dev.${GITHUB_SHA::7}"
+            VERSION="0.3.0-dev.${GITHUB_SHA::7}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
@@ -169,7 +169,7 @@ jobs:
             VERSION="${TAG#v}"
           else
             TAG="dev-${GITHUB_SHA::7}"
-            VERSION="0.2.1-dev.${GITHUB_SHA::7}"
+            VERSION="0.3.0-dev.${GITHUB_SHA::7}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
@@ -235,7 +235,7 @@ jobs:
             VERSION="${TAG#v}"
           else
             TAG="dev-${GITHUB_SHA::7}"
-            VERSION="0.2.1-dev.${GITHUB_SHA::7}"
+            VERSION="0.3.0-dev.${GITHUB_SHA::7}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
@@ -320,7 +320,7 @@ jobs:
           } else {
             $short = $env:GITHUB_SHA.Substring(0, 7)
             $tag = "dev-$short"
-            $version = "0.2.1-dev.$short"
+            $version = "0.3.0-dev.$short"
           }
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8

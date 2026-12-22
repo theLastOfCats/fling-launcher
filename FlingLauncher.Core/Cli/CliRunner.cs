@@ -109,7 +109,7 @@ public static class CliRunner
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
             ?.InformationalVersion;
         if (string.IsNullOrWhiteSpace(raw))
-            return "0.2.1";
+            return "0.3.0";
         var plus = raw.IndexOf('+');
         return plus > 0 ? raw[..plus] : raw;
     }
