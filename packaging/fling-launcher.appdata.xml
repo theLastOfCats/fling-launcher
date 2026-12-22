@@ -8,8 +8,7 @@
   </description>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
-  <developer>
-    <id>io.github.thelastofcats</id>
+  <developer id="io.github.thelastofcats">
     <name>theLastOfCats</name>
   </developer>
   <url type="homepage">https://github.com/theLastOfCats/fling-launcher</url>
