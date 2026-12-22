@@ -142,9 +142,78 @@ jobs:
           name: fling-launcher-${{ steps.meta.outputs.tag }}-linux-x64
           path: artifacts/*
 
+  package-cli-linux-arm64:
+    name: NativeAOT Package (Linux ARM64 CLI)
+    needs: test
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install NativeAOT prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang zlib1g-dev
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.405"
+
+      - name: Resolve version
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            VERSION="${TAG#v}"
+          else
+            TAG="dev-${GITHUB_SHA::7}"
+            VERSION="0.2.1-dev.${GITHUB_SHA::7}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish NativeAOT CLI (linux-arm64)
+        run: |
+          dotnet publish FlingLauncher.Cli/FlingLauncher.Cli.csproj \
+            -c Release \
+            -r linux-arm64 \
+            -p:Version="${{ steps.meta.outputs.version }}"
+
+      - name: Smoke-test standalone CLI binary
+        run: |
+          CLI_DIR="FlingLauncher.Cli/bin/Release/net10.0/linux-arm64/publish"
+          if compgen -G "$CLI_DIR/*.so" >/dev/null; then
+            echo "Unexpected shared libraries in standalone CLI publish output:" >&2
+            ls -la "$CLI_DIR" >&2
+            exit 1
+          fi
+          "$CLI_DIR/fling-launcher-cli" version
+          "$CLI_DIR/fling-launcher-cli" --cli version
+
+      - name: Build standalone CLI tarball
+        run: |
+          VERSION="${{ steps.meta.outputs.version }}"
+          CLI_DIR="FlingLauncher.Cli/bin/Release/net10.0/linux-arm64/publish"
+          mkdir -p artifacts
+          CLI_STAGE="dist/fling-launcher-cli-${VERSION}-linux-arm64"
+          mkdir -p "$CLI_STAGE"
+          cp "$CLI_DIR/fling-launcher-cli" "$CLI_STAGE/"
+          cp README.md LICENSE "$CLI_STAGE/"
+          chmod +x "$CLI_STAGE/fling-launcher-cli"
+          tar -C dist -czf "artifacts/fling-launcher-cli-${VERSION}-linux-arm64.tar.gz" "fling-launcher-cli-${VERSION}-linux-arm64"
+          ls -lh artifacts/
+
+      - name: Upload Linux ARM64 CLI artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: fling-launcher-${{ steps.meta.outputs.tag }}-linux-arm64
+          path: artifacts/*
+
   package-decky-plugin:
     name: Decky Loader Plugin (SteamOS zip)
-    needs: package-linux-x64
+    needs: [package-linux-x64, package-cli-linux-arm64]
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     steps:
@@ -184,6 +253,12 @@ jobs:
           name: fling-launcher-${{ steps.meta.outputs.tag }}-linux-x64
           path: downloaded-linux
 
+      - name: Download standalone Linux ARM64 CLI artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: fling-launcher-${{ steps.meta.outputs.tag }}-linux-arm64
+          path: downloaded-linux-arm64
+
       - name: Assemble Decky plugin zip
         run: |
           VERSION="${{ steps.meta.outputs.version }}"
@@ -193,6 +268,10 @@ jobs:
           tar -xzf "downloaded-linux/fling-launcher-cli-${VERSION}-linux-x64.tar.gz" -C dist/
           cp "dist/fling-launcher-cli-${VERSION}-linux-x64/fling-launcher-cli" "$PLUGIN_ROOT/bin/fling-launcher-cli"
           chmod +x "$PLUGIN_ROOT/bin/fling-launcher-cli"
+
+          tar -xzf "downloaded-linux-arm64/fling-launcher-cli-${VERSION}-linux-arm64.tar.gz" -C dist/
+          cp "dist/fling-launcher-cli-${VERSION}-linux-arm64/fling-launcher-cli" "$PLUGIN_ROOT/bin/fling-launcher-cli-arm64"
+          chmod +x "$PLUGIN_ROOT/bin/fling-launcher-cli-arm64"
 
           cp decky-plugin/plugin.json "$PLUGIN_ROOT/"
           cp decky-plugin/main.py "$PLUGIN_ROOT/"
@@ -303,7 +382,7 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release
-    needs: [package-linux-x64, package-win-x64, package-decky-plugin]
+    needs: [package-linux-x64, package-cli-linux-arm64, package-win-x64, package-decky-plugin]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     steps:
