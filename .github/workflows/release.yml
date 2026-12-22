@@ -120,7 +120,7 @@ jobs:
           cp packaging/fling-launcher-256.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/fling-launcher.png"
           cp packaging/fling-launcher.svg "$APPDIR/usr/share/icons/hicolor/scalable/apps/fling-launcher.svg"
           mkdir -p "$APPDIR/usr/share/metainfo"
-          cp packaging/fling-launcher.appdata.xml "$APPDIR/usr/share/metainfo/fling-launcher.appdata.xml"
+          cp packaging/fling-launcher.appdata.xml "$APPDIR/usr/share/metainfo/io.github.thelastofcats.fling-launcher.appdata.xml"
           cat <<'EOF' > "$APPDIR/AppRun"
           #!/bin/sh
           HERE="$(dirname "$(readlink -f "$0")")"
