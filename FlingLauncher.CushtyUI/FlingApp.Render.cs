@@ -31,7 +31,7 @@ public sealed partial class FlingApp
     protected override void Render()
     {
         SyncLanguage();
-        if (_selected is not null && !_demoMode)
+        if (Model.Selected is not null && !_demoMode)
             At(_nextProbeAt, ProbeCommand);
         Shortcut(Keys.F, KeyModifiers.Ctrl, FocusSearchCommand);
         Shortcut(Keys.Escape, EscapeCommand);
@@ -99,15 +99,15 @@ public sealed partial class FlingApp
             var langTip = F("topbar.language.tooltip", ("next", Localization.Current.NextLanguage.NativeName));
             Button(Localization.Current.ShortBadge, ToggleLanguageCommand, ButtonKind.Ghost, label: langTip)
                 .Tooltip(langTip)
-                .Disabled(_busy);
+                .Disabled(Model.Busy);
 
             var themeTip = T(_dark ? "topbar.theme.tooltip_light" : "topbar.theme.tooltip_dark");
             Button(_dark ? "☀" : "☾", ToggleThemeCommand, ButtonKind.Ghost, label: themeTip)
                 .Tooltip(themeTip);
 
             Box().Width(1).Height(20).Fill(Colors.Border);
-            Button(T("topbar.refresh_library"), RefreshLibraryCommand).Disabled(_busy);
-            Button(T("topbar.add_game"), OpenAddGameCommand).Disabled(_busy);
+            Button(T("topbar.refresh_library"), RefreshLibraryCommand).Disabled(Model.Busy);
+            Button(T("topbar.add_game"), OpenAddGameCommand).Disabled(Model.Busy);
         }
     }
 
@@ -118,14 +118,14 @@ public sealed partial class FlingApp
             using (Row().ItemsCenter().Gap(8))
             {
                 Text(T("rail.games")).Bold().Grow();
-                Pill(VisibleGames().Count.ToString());
+                Pill(Model.RailRows.Count.ToString());
             }
             Checkbox(
-                _showHidden ? F("rail.show_hidden_count", ("count", HiddenCount())) : T("rail.show_hidden"),
-                _showHidden,
+                Model.ShowHidden ? F("rail.show_hidden_count", ("count", Model.HiddenCount())) : T("rail.show_hidden"),
+                Model.ShowHidden,
                 ToggleShowHiddenCommand);
 
-            var visible = VisibleGames();
+            var visible = Model.RailRows;
             if (visible.Count == 0)
             {
                 Text(T("status.add_game_to_begin")).Muted().Wrap();
@@ -136,7 +136,7 @@ public sealed partial class FlingApp
                 {
                     foreach (var g in visible)
                     {
-                        using (ListItem(_selected?.Key == g.Key, SelectGameCommand(g.Key), id: g.Key))
+                        using (ListItem(Model.Selected?.Key == g.Key, SelectGameCommand(g.Key), id: g.Key))
                         {
                             using (Column().Gap(2).PadX(6).PadY(6))
                             {
@@ -146,14 +146,14 @@ public sealed partial class FlingApp
                                     var tip = T(g.Hidden ? "rail.tooltip.unhide" : "rail.tooltip.hide");
                                     Button(tip, ToggleHideCommand(g.Key), ButtonKind.Ghost, label: tip, id: "hide")
                                         .Tooltip(tip)
-                                        .Disabled(_busy);
+                                        .Disabled(Model.Busy);
                                 }
                                 using (Row().Gap(6))
                                 {
                                     Pill(g.Kind);
                                     if (g.Hidden)
                                         PillWarn(T("rail.badge.hidden"));
-                                    if (_selected?.Key == g.Key && _selectedRunning)
+                                    if (Model.Selected?.Key == g.Key && Model.SelectedRunning)
                                         PillOk(T("game.running_badge"));
                                 }
                             }
@@ -168,10 +168,10 @@ public sealed partial class FlingApp
     {
         using (Column().Grow().Gap(14).PadEnd(8).ScrollY())
         {
-            if (_warnings.Count > 0 && !_warningsDismissed)
+            if (Model.Warnings.Count > 0 && !Model.WarningsDismissed)
             {
-                var text = string.Join("\n", _warnings.Take(6))
-                    + (_warnings.Count > 6 ? "\n" + F("warnings.more", ("count", _warnings.Count - 6)) : "");
+                var text = string.Join("\n", Model.Warnings.Take(6))
+                    + (Model.Warnings.Count > 6 ? "\n" + F("warnings.more", ("count", Model.Warnings.Count - 6)) : "");
                 using (Row().Radius(10).Border(1, Colors.Border).Fill(Colors.Tint(Colors.Warning, 0.15f)).Pad(12).Gap(10))
                 {
                     using (Column().Grow().Gap(3))
@@ -189,11 +189,11 @@ public sealed partial class FlingApp
                 {
                     using (Row().Gap(8).ItemsCenter())
                     {
-                        Text(_selected?.Name ?? T("header.library")).Title().Bold();
-                        if (_selected is { } selHdr)
+                        Text(Model.Selected?.Name ?? T("header.library")).Title().Bold();
+                        if (Model.Selected is { } selHdr)
                             Pill(selHdr.Kind);
                     }
-                    Text(_selected is { } s
+                    Text(Model.Selected is { } s
                             ? F(s.Hidden ? "header.entry_subtitle_hidden" : "header.entry_subtitle", ("kind", s.Kind))
                             : T("header.empty_subtitle"))
                         .Muted()
@@ -202,15 +202,15 @@ public sealed partial class FlingApp
                 var flingTip = T("header.fling_page.tooltip");
                 Button(T("header.fling_page"), OpenFlingPageCommand, ButtonKind.Ghost, label: flingTip)
                     .Tooltip(flingTip)
-                    .Disabled(_selected is null);
+                    .Disabled(Model.Selected is null);
             }
 
             Stepper();
 
-            if (Working)
+            if (Model.Working)
                 Spinner();
 
-            switch (_step)
+            switch (Model.Step)
             {
                 case FlowStep.Trainer: StepTrainer(); break;
                 case FlowStep.Prefix: StepPrefix(); break;
@@ -224,23 +224,23 @@ public sealed partial class FlingApp
     {
         using (Row().Gap(8))
         {
-            StepTab("step-trainer", 0, T("step.trainer.title"), TrainerStepSub(), HasVerifiedTrainer(), false);
+            StepTab("step-trainer", 0, T("step.trainer.title"), TrainerStepSub(), Model.HasVerifiedTrainer(), false);
             Text(">").Muted();
             StepTab("step-prefix", 1,
                 T(OperatingSystem.IsWindows() ? "step.prefix.title_windows" : "step.prefix.title"),
-                _selected is null ? T("step.prefix.sub.check") : _prefix.Summary,
-                _prefix.Ready,
-                _selected is not null && !_prefix.Ready);
+                Model.Selected is null ? T("step.prefix.sub.check") : Model.Prefix.Summary,
+                Model.Prefix.Ready,
+                Model.Selected is not null && !Model.Prefix.Ready);
             Text(">").Muted();
-            StepTab("step-game", 2, T("step.game.title"), GameStepSub(), _selectedRunning, false);
+            StepTab("step-game", 2, T("step.game.title"), GameStepSub(), Model.SelectedRunning, false);
             Text(">").Muted();
-            StepTab("step-launch", 3, T("step.launch.title"), LaunchStepSub(), IsAllReady(), false);
+            StepTab("step-launch", 3, T("step.launch.title"), LaunchStepSub(), Model.IsAllReady(), false);
         }
     }
 
     void StepTab(string id, int idx, string title, string sub, bool ok, bool warn)
     {
-        var current = _step == (FlowStep)idx;
+        var current = Model.Step == (FlowStep)idx;
         using (Column(id: id).Grow().Gap(3).Pad(10).Radius(10)
             .Fill(current ? Colors.Selection : Colors.Surface)
             .Border(1, current ? Colors.Accent : Colors.Border)
@@ -283,43 +283,45 @@ public sealed partial class FlingApp
             using (Row().ItemsCenter().Gap(8))
             {
                 Text(T("trainer.heading")).Bold().Grow();
-                if (_releases.Count > 0)
-                    Pill(_releases.Count.ToString());
+                if (Model.Releases.Count > 0)
+                    Pill(Model.Releases.Count.ToString());
                 Button(T("trainer.refresh_catalog"), RefreshCatalogCommand, ButtonKind.Ghost, label: T("trainer.refresh_catalog"))
-                    .Disabled(_selected is null || _busy);
+                    .Disabled(Model.Selected is null || Model.Busy);
             }
 
+            if (_search.Value != Model.SearchText)
+                _search.Value = Model.SearchText;
             using (Row().Gap(8))
             {
                 SearchField(
                         _search,
-                        _selected is { } sg ? F("trainer.search.placeholder_game", ("game", sg.Name)) : T("trainer.search.placeholder_empty"),
+                        Model.Selected is { } sg ? F("trainer.search.placeholder_game", ("game", sg.Name)) : T("trainer.search.placeholder_empty"),
                         id: "search")
                     .Grow()
                     .OnChange(SearchChangedCommand)
-                    .Disabled(_selected is null || _busy);
-                var searchAccent = _selected is not null && !HasVerifiedTrainer() && _selectedRelease is null;
+                    .Disabled(Model.Selected is null || Model.Busy);
+                var searchAccent = Model.Selected is not null && !Model.HasVerifiedTrainer() && Model.SelectedRelease is null;
                 Button(T("trainer.search.button"), SearchCommand,
                         searchAccent ? ButtonKind.Primary : ButtonKind.Standard)
-                    .Disabled(_selected is null || _busy);
+                    .Disabled(Model.Selected is null || Model.Busy);
             }
 
-            if (_catalogMatches.Count > 1)
+            if (Model.CatalogMatches.Count > 1)
             {
                 Text(T("trainer.matched_page")).Muted().Small();
                 using (Row().Gap(6).Wrap())
                 {
-                    for (int i = 0; i < _catalogMatches.Count; i++)
+                    for (int i = 0; i < Model.CatalogMatches.Count; i++)
                     {
-                        var entry = _catalogMatches[i];
+                        var entry = Model.CatalogMatches[i];
                         Button(entry.Title, SelectCatalogMatchCommand(i),
-                                i == _selectedMatchIndex ? ButtonKind.Primary : ButtonKind.Standard,
+                                i == Model.SelectedMatchIndex ? ButtonKind.Primary : ButtonKind.Standard,
                                 id: entry.Slug);
                     }
                 }
             }
 
-            if (_releases.Count == 0)
+            if (Model.Releases.Count == 0)
             {
                 Text(T("trainer.releases.empty")).Muted();
             }
@@ -327,16 +329,16 @@ public sealed partial class FlingApp
             {
                 using (ListBox(label: T("trainer.heading")).MaxHeight(180))
                 {
-                    for (int i = 0; i < _releases.Count; i++)
+                    for (int i = 0; i < Model.Releases.Count; i++)
                     {
-                        var rel = _releases[i];
-                        using (ListItem(_selectedRelease?.DownloadUrl == rel.DownloadUrl, SelectReleaseCommand(i), id: i))
+                        var rel = Model.Releases[i];
+                        using (ListItem(Model.SelectedRelease?.DownloadUrl == rel.DownloadUrl, SelectReleaseCommand(i), id: i))
                             Text(rel.Label).Wrap().PadX(6).PadY(4);
                     }
                 }
             }
 
-            if (_selected is not null && _selectedRelease is { } dlRel && !HasVerifiedTrainer())
+            if (Model.Selected is not null && Model.SelectedRelease is { } dlRel && !Model.HasVerifiedTrainer())
             {
                 using (Row().Gap(10).ItemsCenter().BorderTop(1, Colors.Border).PadTop(10))
                 {
@@ -345,7 +347,7 @@ public sealed partial class FlingApp
                         Text(T("trainer.selected_release")).Muted().Small();
                         Text(dlRel.Label).Bold().Wrap();
                     }
-                    Button(T("trainer.download_button"), DownloadCommand, ButtonKind.Primary).Disabled(_busy);
+                    Button(T("trainer.download_button"), DownloadCommand, ButtonKind.Primary).Disabled(Model.Busy);
                 }
             }
 
@@ -354,13 +356,13 @@ public sealed partial class FlingApp
             using (Row().ItemsCenter().Gap(8))
             {
                 Text(T("trainer.downloaded.heading")).Bold().Grow();
-                if (_downloaded.Count > 0)
+                if (Model.Downloaded.Count > 0)
                     Button(T("trainer.downloaded.delete_all"), DeleteAllDownloadedCommand, ButtonKind.Link, label: T("trainer.downloaded.delete_all"))
                         .TextColor(Colors.Error)
-                        .Disabled(_busy);
+                        .Disabled(Model.Busy);
             }
 
-            if (_downloaded.Count == 0)
+            if (Model.Downloaded.Count == 0)
             {
                 Text(T("trainer.downloaded.empty")).Muted();
             }
@@ -368,10 +370,10 @@ public sealed partial class FlingApp
             {
                 using (ListBox(label: T("trainer.downloaded.heading")).MaxHeight(160))
                 {
-                    for (int i = 0; i < _downloaded.Count; i++)
+                    for (int i = 0; i < Model.Downloaded.Count; i++)
                     {
-                        var dl = _downloaded[i];
-                        using (ListItem(_downloadedTrainerDir == dl.Dir, SelectDownloadedCommand(i), id: dl.Dir))
+                        var dl = Model.Downloaded[i];
+                        using (ListItem(Model.DownloadedTrainerDir == dl.Dir, SelectDownloadedCommand(i), id: dl.Dir))
                         {
                             using (Row().Gap(8).ItemsCenter().PadX(6).PadY(4))
                             {
@@ -379,7 +381,7 @@ public sealed partial class FlingApp
                                 var tip = T("confirm.delete.button");
                                 Button(Icons.Close, DeleteDownloadedCommand(i), label: tip, id: "del")
                                     .Tooltip(tip)
-                                    .Disabled(_busy);
+                                    .Disabled(Model.Busy);
                             }
                         }
                     }
@@ -395,22 +397,22 @@ public sealed partial class FlingApp
             using (Row().ItemsCenter().Gap(8))
             {
                 Text(T(OperatingSystem.IsWindows() ? "prefix.heading_windows" : "prefix.heading")).Bold().Grow();
-                if (_prefix.BadgeLabel is { } badge)
+                if (Model.Prefix.BadgeLabel is { } badge)
                 {
-                    if (_prefix.BadgeOk) PillOk(badge);
-                    else if (_prefix.BadgeWarn) PillWarn(badge);
+                    if (Model.Prefix.BadgeOk) PillOk(badge);
+                    else if (Model.Prefix.BadgeWarn) PillWarn(badge);
                     else Pill(badge);
                 }
             }
 
-            KvRow(T(OperatingSystem.IsWindows() ? "prefix.label.game_folder" : "prefix.label.prefix"), _prefix.PrefixPath);
+            KvRow(T(OperatingSystem.IsWindows() ? "prefix.label.game_folder" : "prefix.label.prefix"), Model.Prefix.PrefixPath);
             if (!OperatingSystem.IsWindows())
-                KvRow(T("prefix.label.proton"), _prefix.ProtonPath);
-            KvIndicator(".NET 4.8", _prefix.DotNetLabel, _prefix.DotNetOk, _prefix.DotNetWarn);
-            KvIndicator("VC++ 2022", _prefix.VcLabel, _prefix.VcOk, _prefix.VcWarn);
+                KvRow(T("prefix.label.proton"), Model.Prefix.ProtonPath);
+            KvIndicator(".NET 4.8", Model.Prefix.DotNetLabel, Model.Prefix.DotNetOk, Model.Prefix.DotNetWarn);
+            KvIndicator("VC++ 2022", Model.Prefix.VcLabel, Model.Prefix.VcOk, Model.Prefix.VcWarn);
 
-            if (_prefix.DiagText.Length > 0)
-                Text(_prefix.DiagText).Muted().Wrap();
+            if (Model.Prefix.DiagText.Length > 0)
+                Text(Model.Prefix.DiagText).Muted().Wrap();
 
             Box().Height(1).Fill(Colors.Border);
 
@@ -418,17 +420,17 @@ public sealed partial class FlingApp
             {
                 if (!OperatingSystem.IsWindows())
                 {
-                    var accent = _selected is not null && !_prefix.Ready && _prefix.CanPrepare && !_selectedRunning;
-                    var tip = _selectedRunning
+                    var accent = Model.Selected is not null && !Model.Prefix.Ready && Model.Prefix.CanPrepare && !Model.SelectedRunning;
+                    var tip = Model.SelectedRunning
                         ? T("prefix.tooltip.close_game")
-                        : _prefix.Ready ? T("prefix.tooltip.already_ready") : null;
-                    Button(_busy ? T("prefix.preparing_button") : T("prefix.prepare_button"),
+                        : Model.Prefix.Ready ? T("prefix.tooltip.already_ready") : null;
+                    Button(Model.Busy ? T("prefix.preparing_button") : T("prefix.prepare_button"),
                             PreparePrefixCommand,
                             accent ? ButtonKind.Primary : ButtonKind.Standard)
                         .Tooltip(tip)
-                        .Disabled(_selected is null || _busy || _selectedRunning || _prefix.Ready);
+                        .Disabled(Model.Selected is null || Model.Busy || Model.SelectedRunning || Model.Prefix.Ready);
                 }
-                if (_selected is not null && _prefix.Ready)
+                if (Model.Selected is not null && Model.Prefix.Ready)
                     Button(T("prefix.continue_to_game"), SelectStepCommand(2), ButtonKind.Ghost);
             }
         }
@@ -461,20 +463,20 @@ public sealed partial class FlingApp
             using (Row().ItemsCenter().Gap(8))
             {
                 Text(T("game.heading")).Bold().Grow();
-                if (_selectedRunning)
+                if (Model.SelectedRunning)
                     PillOk(T("game.running_badge"));
             }
             Text(GameStepDescription()).Muted().Wrap();
             using (Row().Gap(8))
             {
-                var accent = _selected is not null && !_selectedRunning
-                    && ((HasVerifiedTrainer() && _prefix.Ready) || _prefix.NeedsFirstLaunch);
+                var accent = Model.Selected is not null && !Model.SelectedRunning
+                    && ((Model.HasVerifiedTrainer() && Model.Prefix.Ready) || Model.Prefix.NeedsFirstLaunch);
                 Button(StartButtonLabel(), StartGameCommand,
                         accent ? ButtonKind.Primary : ButtonKind.Standard)
-                    .Disabled(_selected is null || _busy || _selectedRunning);
-                if (_waitingForGame)
+                    .Disabled(Model.Selected is null || Model.Busy || Model.SelectedRunning);
+                if (Model.WaitingForGame)
                     Button(T("game.cancel_wait"), CancelWaitCommand, ButtonKind.Ghost);
-                if (_selected is not null && _selectedRunning && HasVerifiedTrainer() && _prefix.Ready)
+                if (Model.Selected is not null && Model.SelectedRunning && Model.HasVerifiedTrainer() && Model.Prefix.Ready)
                     Button(T("game.continue_to_launch"), SelectStepCommand(3), ButtonKind.Ghost);
             }
         }
@@ -485,66 +487,66 @@ public sealed partial class FlingApp
         using (Surface().Gap(12).Fill(Colors.RaisedSurface))
         {
             Text(T("launch.heading")).Bold();
-            if (_selected is null)
+            if (Model.Selected is null)
             {
                 Text(T("launch.signature.empty")).Wrap().Bold();
             }
-            else if (_selectedRelease is { } sr)
+            else if (Model.SelectedRelease is { } sr)
             {
-                Text($"{_selected.Name} — {sr.Label}").Wrap().Bold();
+                Text($"{Model.Selected.Name} — {sr.Label}").Wrap().Bold();
             }
             else
             {
-                Text(F("launch.signature.none", ("game", _selected.Name))).Wrap().Bold();
+                Text(F("launch.signature.none", ("game", Model.Selected.Name))).Wrap().Bold();
             }
 
             // Trainer check
-            var trainerOk = HasVerifiedTrainer();
+            var trainerOk = Model.HasVerifiedTrainer();
             var trainerText = trainerOk
-                ? F("launch.check.trainer_ready", ("label", _selectedRelease?.Label))
-                : _selectedRelease is { } r
+                ? F("launch.check.trainer_ready", ("label", Model.SelectedRelease?.Label))
+                : Model.SelectedRelease is { } r
                     ? F("launch.check.trainer_not_downloaded", ("label", r.Label))
                     : T("launch.check.trainer_none");
             using (Row().Gap(10).ItemsCenter())
             {
                 Text(trainerText).Grow().Wrap().TextColor(trainerOk ? Colors.Success : Colors.MutedText);
-                if (_selected is not null && !trainerOk)
+                if (Model.Selected is not null && !trainerOk)
                     Button(T("launch.fix.trainer"), SelectStepCommand(0), ButtonKind.Ghost);
             }
 
             // Prefix check
-            var prefixText = _prefix.Ready
+            var prefixText = Model.Prefix.Ready
                 ? T(OperatingSystem.IsWindows() ? "launch.check.prefix_ready_windows" : "launch.check.prefix_ready")
-                : F("launch.check.prefix_not_ready", ("summary", _prefix.Summary));
+                : F("launch.check.prefix_not_ready", ("summary", Model.Prefix.Summary));
             using (Row().Gap(10).ItemsCenter())
             {
                 Text(prefixText).Grow().Wrap().TextColor(
-                    _prefix.Ready ? Colors.Success : _selected is not null ? Colors.Warning : Colors.MutedText);
-                if (_selected is not null && !_prefix.Ready)
+                    Model.Prefix.Ready ? Colors.Success : Model.Selected is not null ? Colors.Warning : Colors.MutedText);
+                if (Model.Selected is not null && !Model.Prefix.Ready)
                     Button(T(OperatingSystem.IsWindows() ? "launch.fix.prefix_windows" : "launch.fix.prefix"),
                         SelectStepCommand(1), ButtonKind.Ghost);
             }
 
             // Game check
-            var gameText = _selectedRunning
-                ? F(OperatingSystem.IsWindows() ? "launch.check.game_running_windows" : "launch.check.game_running", ("game", _selected?.Name ?? T("step.game.title")))
-                : _waitingForGame
-                    ? F("launch.check.game_waiting", ("game", _selected?.Name ?? T("step.game.title")))
+            var gameText = Model.SelectedRunning
+                ? F(OperatingSystem.IsWindows() ? "launch.check.game_running_windows" : "launch.check.game_running", ("game", Model.Selected?.Name ?? T("step.game.title")))
+                : Model.WaitingForGame
+                    ? F("launch.check.game_waiting", ("game", Model.Selected?.Name ?? T("step.game.title")))
                     : T(OperatingSystem.IsWindows() ? "launch.check.game_not_running_windows" : "launch.check.game_not_running");
             using (Row().Gap(10).ItemsCenter())
             {
-                Text(gameText).Grow().Wrap().TextColor(_selectedRunning ? Colors.Success : Colors.MutedText);
-                if (_selected is not null && !_selectedRunning)
+                Text(gameText).Grow().Wrap().TextColor(Model.SelectedRunning ? Colors.Success : Colors.MutedText);
+                if (Model.Selected is not null && !Model.SelectedRunning)
                     Button(T("launch.fix.game"), SelectStepCommand(2), ButtonKind.Ghost);
             }
 
-            if (_selected is not null && _selectedRelease is not null)
+            if (Model.Selected is not null && Model.SelectedRelease is not null)
             {
                 using (Row().Gap(8))
                 {
-                    Button(HasVerifiedTrainer() ? T("launch.action.run") : T("launch.action.download"),
+                    Button(Model.HasVerifiedTrainer() ? T("launch.action.run") : T("launch.action.download"),
                             PrimaryLaunchCommand, ButtonKind.Primary)
-                        .Disabled(_busy);
+                        .Disabled(Model.Busy);
                 }
             }
         }
@@ -554,8 +556,8 @@ public sealed partial class FlingApp
     {
         using (Row().PadX(20).PadY(9).Gap(10).ItemsCenter().BorderTop(1, Colors.Border))
         {
-            Text("●").TextColor(_statusAttention ? Colors.Warning : Colors.MutedText);
-            Text(_status).Grow().Ellipsis().TextColor(_statusAttention ? Colors.Warning : Colors.Text);
+            Text("●").TextColor(Model.StatusAttention ? Colors.Warning : Colors.MutedText);
+            Text(Model.StatusLine).Grow().Ellipsis().TextColor(Model.StatusAttention ? Colors.Warning : Colors.Text);
             Text(T("footer.shortcuts")).Muted().Small();
         }
     }
@@ -606,9 +608,9 @@ public sealed partial class FlingApp
                             Button(T("add_game.profile.new"), SelectProfileCommand(0),
                                     _agProfileIndex == 0 ? ButtonKind.Primary : ButtonKind.Standard,
                                     id: "ag-profile-new");
-                            for (int i = 0; i < _store.Profiles.Count; i++)
+                            for (int i = 0; i < Model.Profiles.Count; i++)
                             {
-                                var prof = _store.Profiles[i];
+                                var prof = Model.Profiles[i];
                                 Button(prof.Label, SelectProfileCommand(i + 1),
                                         _agProfileIndex == i + 1 ? ButtonKind.Primary : ButtonKind.Standard,
                                         id: prof.Id);
