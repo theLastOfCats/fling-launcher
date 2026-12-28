@@ -27,9 +27,7 @@ else if (OperatingSystem.IsWindows())
 bool preferGpu = Array.IndexOf(args, "--software") < 0;
 
 return AwAppBuilder.Create()
-    .UsePlatformDetect()
     .UseGpuRenderer(preferGpu)
-    .UseDefaultTextEngine()
     .ConfigureHost((host, ctx) =>
     {
         host.UseFluentTheme();

@@ -1503,22 +1503,18 @@ public partial class App
 
     async Task<string?> PickExeAsync(string title)
     {
-        var sp = Root?.StorageProvider;
-        if (sp is null) return null;
         var filter = new FilePickerFileType(T("add_game.picker.filter_exe"));
         filter.Patterns.Add("*.exe");
         filter.Patterns.Add("*.EXE");
         var options = new FilePickerOptions { Title = title, AllowMultiple = false };
         options.FileTypes.Add(filter);
-        var file = await sp.OpenFileAsync(options);
+        var file = await Platform.Files.OpenFileAsync(options);
         return string.IsNullOrWhiteSpace(file?.Path) ? null : file.Path;
     }
 
     async Task<string?> PickFolderAsync(string title)
     {
-        var sp = Root?.StorageProvider;
-        if (sp is null) return null;
-        var folder = await sp.OpenFolderAsync(new FilePickerOptions { Title = title });
+        var folder = await Platform.Files.OpenFolderAsync(new FilePickerOptions { Title = title });
         return string.IsNullOrWhiteSpace(folder?.Path) ? null : folder.Path;
     }
 
