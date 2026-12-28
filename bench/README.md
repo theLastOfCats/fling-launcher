@@ -28,6 +28,7 @@ cold (page cache, Vulkan init); compare warm medians.
 bench/measure-startup.sh \
   avalonia=FlingLauncher/bin/Release/net10.0/linux-x64/publish/FlingLauncher \
   awaui=FlingLauncher.AwAUI/bin/Release/net10.0/linux-x64/publish/FlingLauncher.AwAUI \
+  cushtyui=FlingLauncher.CushtyUI/bin/Release/net10.0/linux-x64/publish/FlingLauncher.CushtyUI \
   gpui=$HOME/Code/checkouts/gpui/rust/target/release/fling-app
 ```
 
@@ -42,6 +43,7 @@ over 10 s. Process killed afterwards.
 bench/measure-footprint.sh \
   avalonia=FlingLauncher/bin/Release/net10.0/linux-x64/publish/FlingLauncher \
   awaui=FlingLauncher.AwAUI/bin/Release/net10.0/linux-x64/publish/FlingLauncher.AwAUI \
+  cushtyui=FlingLauncher.CushtyUI/bin/Release/net10.0/linux-x64/publish/FlingLauncher.CushtyUI \
   gpui=$HOME/Code/checkouts/gpui/rust/target/release/fling-app
 ```
 
