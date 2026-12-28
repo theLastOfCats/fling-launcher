@@ -9,7 +9,8 @@ workstation; results are only comparable within the same machine/session.
 |---|---|---|
 | Avalonia AOT | `FlingLauncher/bin/Release/net10.0/linux-x64/publish/FlingLauncher` | `dotnet publish FlingLauncher -c Release -r linux-x64` (`PublishAot=true`) |
 | AwAUI AOT | `FlingLauncher.AwAUI/bin/Release/net10.0/linux-x64/publish/FlingLauncher.AwAUI` | `dotnet publish FlingLauncher.AwAUI -c Release -r linux-x64` (experiment/awaui branch) |
-| Rust/GPUI | `rust/target/release/fling-app` (gpui-rewrite checkout) | `cargo build --release` |
+| CushtyUI AOT | `FlingLauncher.CushtyUI/bin/Release/net10.0/linux-x64/publish/FlingLauncher.CushtyUI` | `dotnet publish FlingLauncher.CushtyUI -c Release -r linux-x64` (experiment/cushtyui branch) |
+| Rust/GPUI | `rust/target/release/fling-app` (Code/checkouts/gpui) | `cargo build --release` |
 
 Never measure the JIT form (`dotnet FlingLauncher.dll`, the `bin/Release/net10.0`
 directory with all-RID `runtimes/`): JIT idle RSS was 243 MB vs 183 MB shipped AOT.
@@ -27,7 +28,7 @@ cold (page cache, Vulkan init); compare warm medians.
 bench/measure-startup.sh \
   avalonia=FlingLauncher/bin/Release/net10.0/linux-x64/publish/FlingLauncher \
   awaui=FlingLauncher.AwAUI/bin/Release/net10.0/linux-x64/publish/FlingLauncher.AwAUI \
-  gpui=$HOME/checkouts/gpui-rewrite/rust/target/release/fling-app
+  gpui=$HOME/Code/checkouts/gpui/rust/target/release/fling-app
 ```
 
 ## Idle footprint — `measure-footprint.sh`
@@ -41,7 +42,7 @@ over 10 s. Process killed afterwards.
 bench/measure-footprint.sh \
   avalonia=FlingLauncher/bin/Release/net10.0/linux-x64/publish/FlingLauncher \
   awaui=FlingLauncher.AwAUI/bin/Release/net10.0/linux-x64/publish/FlingLauncher.AwAUI \
-  gpui=$HOME/checkouts/gpui-rewrite/rust/target/release/fling-app
+  gpui=$HOME/Code/checkouts/gpui/rust/target/release/fling-app
 ```
 
 ## Results (2026-12-20, KDE/Wayland, this workstation)
@@ -70,6 +71,32 @@ samples, not idle burn. The running-probe loop (`workbench.rs`, 3 s timer)
 fires ~10 times in such a trace at under a tick total. Lesson: if a footprint
 run shows nonzero idle ticks, rerun before believing it; the script's default
 settle is now 3 s.
+
+## Results (2026-12-28, after Workbench seam refactor, KDE/Wayland)
+
+Startup (exec → mapped, ms, 3 runs, median):
+
+| Build | Runs | Median |
+|---|---|---|
+| Avalonia AOT | 141 / 89 / 76 | 89 |
+| AwAUI AOT | 123 / 71 / 69 | 71 |
+| CushtyUI AOT (new) | 143 / 59 / 61 | 61 |
+| Rust/GPUI | 852 (cold) / 178 / 181 | 181 |
+
+Idle footprint (window open, shipped forms, 10 s CPU sample):
+
+| | Avalonia AOT | AwAUI AOT | CushtyUI AOT | Rust/GPUI |
+|---|---|---|---|---|
+| RSS / PSS | 115376 / 100654 kB | 128152 / 72616 kB | 115112 / 60436 kB | 136668 / 90751 kB |
+| Idle CPU (ticks/10 s) | 0 | 0 | 0 | 1 |
+| Threads | 12 | 19 | 16 | 37 |
+| Binary size (du) | 28 MB | 20 MB | 15 MB | 43 MB |
+
+Notes: GPUI idle read 1 tick in two consecutive runs (10 ms CPU per 10 s —
+the 3 s running-probe timer), effectively idle. PSS values swing between
+sessions with shared-page accounting (AwAUI PSS 120 MB on 2026-12-20 vs
+73 MB here at the same RSS); compare RSS within a session. No shell
+regressed versus the 2026-12-20 baseline beyond session variance.
 
 ## Historical results (2026-12-16, KDE/Wayland, this workstation)
 
