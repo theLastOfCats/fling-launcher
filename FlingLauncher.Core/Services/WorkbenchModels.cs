@@ -29,6 +29,10 @@ public sealed record RowTarget(
     PrefixProfile? Profile,
     string? GameCwd);
 
+/// <summary>One confirmation a shell must show before a gated action proceeds. The shell renders it
+/// with its own modal mechanics and answers through the confirm delegate given to <see cref="Workbench"/>.</summary>
+public sealed record ConfirmRequest(string Title, string Message, string ConfirmLabel, bool Danger);
+
 /// <summary>Everything a shell needs to render step 2 (prefix diagnostics) for the selected game.</summary>
 public sealed record PrefixViewState(
     string PrefixPath,

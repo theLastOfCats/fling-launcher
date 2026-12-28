@@ -395,8 +395,8 @@ public static class CliRunner
                 : failure.Detail,
             DispatchFailure.RuntimeUnknown => failure.Detail ?? "Registry unreadable; cannot verify runtimes.",
             DispatchFailure.RuntimeMissing => OperatingSystem.IsWindows()
-                ? $"System is missing {string.Join(", ", failure.Missing)}."
-                : $"Prefix is missing {string.Join(", ", failure.Missing)}. Prepare the prefix first.",
+                ? $"System is missing {string.Join(", ", failure.Missing ?? [])}."
+                : $"Prefix is missing {string.Join(", ", failure.Missing ?? [])}. Prepare the prefix first.",
             DispatchFailure.SessionChanged =>
                 "The live session changed before dispatch; nothing was started.",
             _ => failure.Detail ?? "Dispatch failed.",
