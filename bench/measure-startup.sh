@@ -6,7 +6,8 @@
 #   bench/measure-startup.sh \
 #     avalonia=FlingLauncher/bin/Release/net10.0/linux-x64/publish/FlingLauncher \
 #     awaui=FlingLauncher.AwAUI/bin/Release/net10.0/linux-x64/publish/FlingLauncher.AwAUI \
-#     gpui=$HOME/checkouts/gpui-rewrite/rust/target/release/fling-app
+#     cushtyui=FlingLauncher.CushtyUI/bin/Release/net10.0/linux-x64/publish/FlingLauncher.CushtyUI \
+#     gpui=$HOME/Code/checkouts/gpui/rust/target/release/fling-app
 #
 # Env: RUNS (default 3), WAIT_S (seconds to wait for mapping, default 4),
 #      CAPTION (substring matched in window caption, default FLiNG)

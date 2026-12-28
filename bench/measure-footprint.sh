@@ -6,7 +6,8 @@
 #   bench/measure-footprint.sh \
 #     avalonia=FlingLauncher/bin/Release/net10.0/linux-x64/publish/FlingLauncher \
 #     awaui=FlingLauncher.AwAUI/bin/Release/net10.0/linux-x64/publish/FlingLauncher.AwAUI \
-#     gpui=$HOME/checkouts/gpui-rewrite/rust/target/release/fling-app
+#     cushtyui=FlingLauncher.CushtyUI/bin/Release/net10.0/linux-x64/publish/FlingLauncher.CushtyUI \
+#     gpui=$HOME/Code/checkouts/gpui/rust/target/release/fling-app
 #
 # Env: SETTLE_S (wait before first sample, default 3 — 1 s proved too short:
 # cold-start tail work can land after it and masquerade as idle CPU),
