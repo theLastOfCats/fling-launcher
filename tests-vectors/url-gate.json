@@ -1,0 +1,20 @@
+{
+  "description": "Cross-language vectors for TrainerDownload.TryAcceptArchiveUrl + IsSameFlingOrigin (C#) and fling-core download::try_accept_archive_url + is_same_fling_origin (Rust). archive/label from the archive gate; same_origin from the origin gate.",
+  "cases": [
+    { "url": "https://flingtrainer.com/wp-content/uploads/2024/06/stray-v1.zip", "archive": true, "label": "stray-v1", "same_origin": true },
+    { "url": "http://flingtrainer.com/wp-content/uploads/2024/06/stray-v1.zip", "archive": false, "label": null, "same_origin": false },
+    { "url": "https://FLINGTRAINER.COM/wp-content/uploads/2024/06/stray-v1.zip", "archive": true, "label": "stray-v1", "same_origin": true },
+    { "url": "https://flingtrainer.com:8443/wp-content/uploads/2024/06/stray-v1.zip", "archive": false, "label": null, "same_origin": false },
+    { "url": "https://user@flingtrainer.com/wp-content/uploads/2024/06/stray-v1.zip", "archive": false, "label": null, "same_origin": false },
+    { "url": "https://flingtrainer.com/wp-content/uploads/2024/06/stray-v1.zip?dl=1", "archive": false, "label": null, "same_origin": true },
+    { "url": "https://flingtrainer.com/wp-content/uploads/2024/6/stray-v1.zip", "archive": false, "label": null, "same_origin": true },
+    { "url": "https://flingtrainer.com/wp-content/uploads/24/06/stray-v1.zip", "archive": false, "label": null, "same_origin": true },
+    { "url": "https://flingtrainer.com/wp-content/uploads/2024/06/stray-v1.rar", "archive": false, "label": null, "same_origin": true },
+    { "url": "https://flingtrainer.com/wp-content/uploads/2024/06/.zip", "archive": false, "label": null, "same_origin": true },
+    { "url": "https://flingtrainer.com/wp-content/uploads/2024/06/a%2Fb.zip", "archive": false, "label": null, "same_origin": true },
+    { "url": "https://flingtrainer.com/wp-content/uploads/2024/06/stray-wemod-pack.zip", "archive": false, "label": null, "same_origin": true },
+    { "url": "https://sub.flingtrainer.com/wp-content/uploads/2024/06/stray-v1.zip", "archive": false, "label": null, "same_origin": false },
+    { "url": "https://flingtrainer.com/trainer/stray-trainer/", "archive": false, "label": null, "same_origin": true },
+    { "url": "https://flingtrainer.com/wp-content/uploads/2024/06/STRAY-V1.ZIP", "archive": true, "label": "STRAY-V1", "same_origin": true }
+  ]
+}

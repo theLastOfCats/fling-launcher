@@ -464,7 +464,7 @@ public class WorkbenchUiTests
             var winePfx = Path.Combine(root, "wine-pfx");
             Directory.CreateDirectory(Path.Combine(winePfx, "drive_c"));
             File.WriteAllText(Path.Combine(winePfx, "system.reg"), "WINE REGISTRY Version 2\n");
-            Assert.True(AddGameDialog.TryNormalizeExistingPrefix(winePfx + "/", out var wineNorm, out _));
+            Assert.True(LocalGameValidation.TryNormalizeExistingPrefix(winePfx + "/", out var wineNorm, out _));
             Assert.Equal(winePfx, wineNorm);
 
             // 2. UMU prefix (inner pfx -> .)
@@ -472,7 +472,7 @@ public class WorkbenchUiTests
             Directory.CreateDirectory(Path.Combine(umuPfx, "drive_c"));
             File.WriteAllText(Path.Combine(umuPfx, "system.reg"), "WINE REGISTRY Version 2\n");
             Directory.CreateSymbolicLink(Path.Combine(umuPfx, "pfx"), ".");
-            Assert.True(AddGameDialog.TryNormalizeExistingPrefix(umuPfx, out var umuNorm, out _));
+            Assert.True(LocalGameValidation.TryNormalizeExistingPrefix(umuPfx, out var umuNorm, out _));
             Assert.Equal(umuPfx, umuNorm);
 
             // 3. Compatdata wrapper -> normalized to inner pfx
@@ -480,19 +480,19 @@ public class WorkbenchUiTests
             var innerPfx = Path.Combine(compat, "pfx");
             Directory.CreateDirectory(Path.Combine(innerPfx, "drive_c"));
             File.WriteAllText(Path.Combine(innerPfx, "system.reg"), "WINE REGISTRY Version 2\n");
-            Assert.True(AddGameDialog.TryNormalizeExistingPrefix(compat, out var compatNorm, out _));
+            Assert.True(LocalGameValidation.TryNormalizeExistingPrefix(compat, out var compatNorm, out _));
             Assert.Equal(innerPfx, compatNorm);
 
             // 4. Empty folder rejected
             var empty = Path.Combine(root, "empty");
             Directory.CreateDirectory(empty);
-            Assert.False(AddGameDialog.TryNormalizeExistingPrefix(empty, out _, out var err));
+            Assert.False(LocalGameValidation.TryNormalizeExistingPrefix(empty, out _, out var err));
             Assert.Contains("drive_c", err, StringComparison.Ordinal);
 
             // 5. Non-exe file rejected
             var txt = Path.Combine(root, "readme.txt");
             File.WriteAllText(txt, "hi");
-            Assert.False(AddGameDialog.TryAbsoluteExe(txt, out _, out var exeErr));
+            Assert.False(LocalGameValidation.TryAbsoluteExe(txt, out _, out var exeErr));
             Assert.Contains(".exe", exeErr, StringComparison.Ordinal);
         }
         finally { try { Directory.Delete(root, true); } catch { } }
@@ -511,7 +511,7 @@ public class WorkbenchUiTests
         };
         var store = new LibraryStore { Profiles = [existingProfile] };
         var protons = new[] { ("GE-Proton10-25", "/opt/GE-Proton10-25") };
-        var dialog = new AddGameDialog(store, protons);
+        var dialog = new AddGameDialog(store.Profiles, null, null, protons);
         dialog.Show();
         try
         {

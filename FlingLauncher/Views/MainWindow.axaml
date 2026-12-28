@@ -3,7 +3,7 @@
         xmlns:views="using:FlingLauncher.Views"
         xmlns:services="using:FlingLauncher.Services"
         x:Class="FlingLauncher.Views.MainWindow"
-        x:DataType="views:WorkbenchModel"
+        x:DataType="services:Workbench"
         Title="FLiNG Launcher"
         Icon="avares://FlingLauncher/Assets/fling-launcher-256.png"
         Width="1140" Height="736"
@@ -79,7 +79,7 @@
           <ListBox Grid.Row="1" x:Name="GameRail" ItemsSource="{Binding RailRows}"
                    SelectedItem="{Binding Selected, Mode=OneWay}">
             <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="views:GameRow">
+              <DataTemplate x:DataType="services:GameRow">
                 <Grid ColumnDefinitions="*,Auto">
                   <StackPanel Grid.Column="0" Spacing="4">
                     <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="Medium"

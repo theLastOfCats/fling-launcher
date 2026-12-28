@@ -274,53 +274,14 @@ public static class TrainerDownload
 
     /// <summary>Fetches a UTF-8 text endpoint (catalogue HTML or file-list) with the strict
     /// redirect policy and bounded streaming cap. Never buffers unbounded responses.</summary>
-    public static async Task<string> FetchTextBoundedAsync(HttpClient client, Uri url, long maxBytes,
-        Func<Uri, bool> allowRedirect, CancellationToken cancellation = default)
-    {
-        var current = url;
-        for (var hop = 0; hop <= MaxRedirects; hop++)
+    public static Task<string> FetchTextBoundedAsync(HttpClient client, Uri url, long maxBytes,
+        Func<Uri, bool> allowRedirect, CancellationToken cancellation = default) =>
+        FetchBoundedAsync(client, url, maxBytes, allowRedirect, FetchKind.Text, async content =>
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, current);
-            request.Headers.UserAgent.ParseAdd(UserAgent);
-            HttpResponseMessage response;
-            try
-            {
-                response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !cancellation.IsCancellationRequested)
-            {
-                throw new DownloadException($"Request failed: {e.Message}");
-            }
-            using (response)
-            {
-                if ((int)response.StatusCode is >= 300 and < 400)
-                {
-                    var location = response.Headers.Location
-                        ?? throw new DownloadException($"Redirect {hop + 1} without a Location header.");
-                    if (hop == MaxRedirects)
-                        throw new DownloadException($"Too many redirects (more than {MaxRedirects}).");
-                    current = ResolveRedirect(current, location);
-                    if (!allowRedirect(current))
-                        throw new DownloadException($"Redirected to an unexpected URL: {current}.");
-                    continue;
-                }
-                if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
-                    or HttpStatusCode.TooManyRequests)
-                    throw new DownloadException($"Site refused the request: HTTP {(int)response.StatusCode} {response.StatusCode}.");
-                if (!response.IsSuccessStatusCode)
-                    throw new DownloadException($"Request failed: HTTP {(int)response.StatusCode} {response.StatusCode}.");
-                var length = response.Content.Headers.ContentLength;
-                if (length is > 0 && length.Value > maxBytes)
-                    throw new DownloadException($"Response too large: {length.Value:N0} bytes (cap {maxBytes:N0}).");
-                await using var content = await response.Content.ReadAsStreamAsync(cancellation).ConfigureAwait(false);
-                using var mem = new MemoryStream();
-                await ZipValidation.StreamBoundedAsync(content, mem, maxBytes, cancellation).ConfigureAwait(false);
-                return Encoding.UTF8.GetString(mem.GetBuffer(), 0, (int)mem.Length);
-            }
-        }
-        throw new DownloadException("Unreachable redirect state.");
-    }
+            using var mem = new MemoryStream();
+            await ZipValidation.StreamBoundedAsync(content, mem, maxBytes, cancellation).ConfigureAwait(false);
+            return Encoding.UTF8.GetString(mem.GetBuffer(), 0, (int)mem.Length);
+        }, cancellation);
 
     public static bool IsSameFlingOrigin(Uri uri) =>
         uri.Scheme == "https"
@@ -368,8 +329,36 @@ public static class TrainerDownload
 
     /// <summary>Fetches an archive through the redirect policy, validates the ZIP, streams the single
     /// .exe to `destPath`, and verifies its PE shape. Throws DownloadException on any gate failure.</summary>
-    public static async Task<string> FetchAndValidateAsync(HttpClient client, Uri url, string destPath,
-        CancellationToken cancellation = default)
+    public static Task<string> FetchAndValidateAsync(HttpClient client, Uri url, string destPath,
+        CancellationToken cancellation = default) =>
+        FetchBoundedAsync(client, url, MaxPayloadBytes, IsValidArchiveRedirect, FetchKind.Archive, async content =>
+        {
+            // Stream the archive to a staging file (bounded), validate it, then extract the
+            // single .exe to destPath — reading the entry to EOF verifies its CRC.
+            var stagingZip = destPath + ".zip";
+            try
+            {
+                await using (var output = File.Create(stagingZip))
+                {
+                    await ZipValidation.StreamBoundedAsync(content, output, MaxPayloadBytes, cancellation).ConfigureAwait(false);
+                }
+                ZipValidation.ExtractSingleExecutable(stagingZip, destPath);
+                return destPath;
+            }
+            finally
+            {
+                try { if (File.Exists(stagingZip)) File.Delete(stagingZip); } catch { }
+            }
+        }, cancellation);
+
+    enum FetchKind { Text, Archive }
+
+    /// <summary>The one bounded-fetch loop behind both public fetches: explicit redirect policy
+    /// (no auto-redirects), refusal/status gates, Content-Length pre-check, then the caller's
+    /// bounded consumer. Error wording stays kind-specific; the policy itself never diverges.</summary>
+    static async Task<T> FetchBoundedAsync<T>(HttpClient client, Uri url, long maxBytes,
+        Func<Uri, bool> allowRedirect, FetchKind kind, Func<Stream, Task<T>> consume,
+        CancellationToken cancellation)
     {
         var current = url;
         for (var hop = 0; hop <= MaxRedirects; hop++)
@@ -384,48 +373,41 @@ public static class TrainerDownload
             }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !cancellation.IsCancellationRequested)
             {
-                throw new DownloadException($"Download failed: {e.Message}");
+                throw new DownloadException(kind == FetchKind.Text
+                    ? $"Request failed: {e.Message}"
+                    : $"Download failed: {e.Message}");
             }
             using (response)
             {
-                // Redirects: keep the archive-path gate on every hop; reject other redirect statuses silently absent.
                 if ((int)response.StatusCode is >= 300 and < 400)
                 {
-                    var location = response.Headers.Location;
-                    if (location == null)
-                        throw new DownloadException($"Redirect {hop + 1} without a Location header.", pageUrl: null);
+                    var location = response.Headers.Location
+                        ?? throw new DownloadException($"Redirect {hop + 1} without a Location header.");
                     if (hop == MaxRedirects)
                         throw new DownloadException($"Too many redirects (more than {MaxRedirects}).");
                     current = ResolveRedirect(current, location);
-                    if (!IsValidArchiveRedirect(current))
-                        throw new DownloadException($"Redirected to a non-archive URL: {current}.");
+                    if (!allowRedirect(current))
+                        throw new DownloadException(kind == FetchKind.Text
+                            ? $"Redirected to an unexpected URL: {current}."
+                            : $"Redirected to a non-archive URL: {current}.");
                     continue;
                 }
                 if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
                     or HttpStatusCode.TooManyRequests)
-                    throw new DownloadException($"Site refused the download: HTTP {(int)response.StatusCode} {response.StatusCode}. Open the FLiNG page to download manually.");
+                    throw new DownloadException(kind == FetchKind.Text
+                        ? $"Site refused the request: HTTP {(int)response.StatusCode} {response.StatusCode}."
+                        : $"Site refused the download: HTTP {(int)response.StatusCode} {response.StatusCode}. Open the FLiNG page to download manually.");
                 if (!response.IsSuccessStatusCode)
-                    throw new DownloadException($"Download failed: HTTP {(int)response.StatusCode} {response.StatusCode}.");
+                    throw new DownloadException(kind == FetchKind.Text
+                        ? $"Request failed: HTTP {(int)response.StatusCode} {response.StatusCode}."
+                        : $"Download failed: HTTP {(int)response.StatusCode} {response.StatusCode}.");
                 var length = response.Content.Headers.ContentLength;
-                if (length is > MaxPayloadBytes)
-                    throw new DownloadException($"Payload too large: {length.Value:N0} bytes (cap {MaxPayloadBytes:N0}).");
-                // Stream the archive to a staging file (bounded), validate it, then extract the
-                // single .exe to destPath — reading the entry to EOF verifies its CRC.
-                var stagingZip = destPath + ".zip";
-                try
-                {
-                    await using (var content = await response.Content.ReadAsStreamAsync(cancellation).ConfigureAwait(false))
-                    {
-                        await using var output = File.Create(stagingZip);
-                        await ZipValidation.StreamBoundedAsync(content, output, MaxPayloadBytes, cancellation).ConfigureAwait(false);
-                    }
-                    ZipValidation.ExtractSingleExecutable(stagingZip, destPath);
-                    return destPath;
-                }
-                finally
-                {
-                    try { if (File.Exists(stagingZip)) File.Delete(stagingZip); } catch { }
-                }
+                if (length is > 0 && length.Value > maxBytes)
+                    throw new DownloadException(kind == FetchKind.Text
+                        ? $"Response too large: {length.Value:N0} bytes (cap {maxBytes:N0})."
+                        : $"Payload too large: {length.Value:N0} bytes (cap {maxBytes:N0}).");
+                await using var content = await response.Content.ReadAsStreamAsync(cancellation).ConfigureAwait(false);
+                return await consume(content).ConfigureAwait(false);
             }
         }
         throw new DownloadException("Unreachable redirect state.");

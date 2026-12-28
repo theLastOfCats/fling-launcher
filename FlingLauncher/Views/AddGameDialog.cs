@@ -10,10 +10,12 @@ using IOPath = System.IO.Path;
 
 namespace FlingLauncher.Views;
 
-/// <summary>Adds a manual local game entry: EXE paths plus an existing or newly created runtime profile.</summary>
+/// <summary>Adds a manual local game entry: EXE paths plus an existing or newly created runtime profile.
+/// Collects fields into an <see cref="AddLocalGameRequest"/>; validation and persistence happen in
+/// the Workbench (Core), whose error reopens this dialog with the typed values intact.</summary>
 public sealed class AddGameDialog : Window
 {
-    readonly LibraryStore _store;
+    readonly IReadOnlyList<PrefixProfile> _profiles;
     readonly IReadOnlyList<(string Name, string Path)> _installedProtons;
 
     readonly TextBox _exe = new() { Name = "GameExeBox", PlaceholderText = Localization.T("add_game.field.exe_placeholder") };
@@ -44,9 +46,11 @@ public sealed class AddGameDialog : Window
 
     bool _syncingProtonPicker;
 
-    public AddGameDialog(LibraryStore store, IReadOnlyList<(string Name, string Path)>? installedProtons = null)
+    public AddGameDialog(IReadOnlyList<PrefixProfile> profiles,
+        AddLocalGameRequest? initial = null, string? initialError = null,
+        IReadOnlyList<(string Name, string Path)>? installedProtons = null)
     {
-        _store = store;
+        _profiles = profiles;
         _installedProtons = installedProtons
             ?? (OperatingSystem.IsWindows() ? [] : PrefixPreparer.DiscoverInstalledProtons());
 
@@ -70,7 +74,7 @@ public sealed class AddGameDialog : Window
 
         // Populate profile selector
         _profile.Items.Add(Localization.T("add_game.profile.new"));
-        foreach (var profile in store.Profiles)
+        foreach (var profile in _profiles)
             _profile.Items.Add($"{profile.Label} — {profile.PrefixRoot}");
         _profile.SelectedIndex = 0;
         _profile.SelectionChanged += (_, _) => UpdateProfileFields();
@@ -230,7 +234,10 @@ public sealed class AddGameDialog : Window
         var cancel = new Button { Name = "CancelButton", Content = Localization.T("confirm.cancel"), IsCancel = true };
         var save = new Button { Name = "SaveButton", Content = Localization.T("add_game.save"), IsDefault = true, Classes = { "primary" } };
         cancel.Click += (_, _) => Close(null);
-        save.Click += (_, _) => Save();
+        save.Click += (_, _) => Close(new AddLocalGameRequest(
+            _exe.Text ?? "", _name.Text ?? "", _runningExe.Text ?? "",
+            _profile.SelectedIndex, _profileLabel.Text ?? "",
+            _ownedMode.IsChecked == true, _prefixRoot.Text ?? "", _protonDir.Text ?? ""));
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -249,6 +256,29 @@ public sealed class AddGameDialog : Window
         root.Children.Add(scroll);
         root.Children.Add(footer);
         Content = root;
+
+        if (initial is not null)
+        {
+            _exe.Text = initial.ExePath;
+            _name.Text = initial.Name;
+            _runningExe.Text = initial.RunningExe;
+            _profileLabel.Text = initial.ProfileLabel;
+            _prefixRoot.Text = initial.ExistingPrefix;
+            if (initial.ProtonDir.Length > 0)
+                SetProtonText(initial.ProtonDir);
+            if (initial.ExistingProfileIndex > 0)
+                _profile.SelectedIndex = Math.Min(initial.ExistingProfileIndex, _profiles.Count);
+            _ownedMode.IsChecked = initial.OwnedMode;
+            _existingMode.IsChecked = !initial.OwnedMode;
+            if (initial.RunningExe.Length > 0)
+            {
+                _runningExeBody.IsVisible = true;
+                _advancedChevronClosed.IsVisible = false;
+                _advancedChevronOpen.IsVisible = true;
+            }
+        }
+        if (!string.IsNullOrEmpty(initialError))
+            Fail(initialError);
 
         UpdateProfileFields();
     }
@@ -321,7 +351,7 @@ public sealed class AddGameDialog : Window
         if (path is null) return;
         _exe.Text = path;
         if (string.IsNullOrWhiteSpace(_name.Text))
-            _name.Text = SuggestGameName(path);
+            _name.Text = LocalGameValidation.SuggestGameName(path);
         if (string.IsNullOrWhiteSpace(_profileLabel.Text) && !string.IsNullOrWhiteSpace(_name.Text))
             _profileLabel.Text = _name.Text.Trim();
         ClearError();
@@ -339,7 +369,7 @@ public sealed class AddGameDialog : Window
     {
         var path = await PickFolderAsync(Localization.T("add_game.picker.prefix"));
         if (path is null) return;
-        if (TryNormalizeExistingPrefix(path, out var canonical, out _))
+        if (LocalGameValidation.TryNormalizeExistingPrefix(path, out var canonical, out _))
         {
             _prefixRoot.Text = canonical;
             // Auto-fill Proton directory when config_info is present in the prefix or its compatdata parent.
@@ -411,9 +441,6 @@ public sealed class AddGameDialog : Window
         return folders.FirstOrDefault()?.TryGetLocalPath();
     }
 
-    internal static string SuggestGameName(string exePath) =>
-        LocalGameValidation.SuggestGameName(exePath);
-
     // ---- Dynamic visibility ----
 
     void UpdateProfileFields()
@@ -421,9 +448,9 @@ public sealed class AddGameDialog : Window
         var creating = _profile.SelectedIndex <= 0;
         _newProfilePanel.IsVisible = creating;
         _existingProfileSummary.IsVisible = !creating;
-        if (!creating && _profile.SelectedIndex - 1 < _store.Profiles.Count)
+        if (!creating && _profile.SelectedIndex - 1 < _profiles.Count)
         {
-            var selected = _store.Profiles[_profile.SelectedIndex - 1];
+            var selected = _profiles[_profile.SelectedIndex - 1];
             _existingPrefixText.Text = selected.PrefixRoot;
             _existingProtonText.Text = string.IsNullOrWhiteSpace(selected.ProtonDir)
                 ? Localization.T("prefix.proton.not_set")
@@ -434,134 +461,7 @@ public sealed class AddGameDialog : Window
         _existingPrefixRow.IsVisible = creating && !owned;
     }
 
-    // ---- Validation & Save ----
-
-    void Save()
-    {
-        try
-        {
-            ClearError();
-            var name = _name.Text?.Trim() ?? "";
-            if (!TryAbsoluteExe(_exe.Text, out var exe, out var exeError))
-            {
-                Fail(Localization.F("add_game.err.game_exe", ("error", exeError)));
-                return;
-            }
-            if (name.Length == 0)
-            {
-                Fail(Localization.T("add_game.err.name_required"));
-                return;
-            }
-            var running = "";
-            if (!string.IsNullOrWhiteSpace(_runningExe.Text))
-            {
-                if (!TryAbsoluteExe(_runningExe.Text, out running, out var runError))
-                {
-                    Fail(Localization.F("add_game.err.running_exe", ("error", runError)));
-                    return;
-                }
-            }
-
-            if (OperatingSystem.IsWindows())
-            {
-                _store.LocalGames.Add(new LocalGame
-                {
-                    Id = Guid.NewGuid(),
-                    Name = name,
-                    GameExe = exe,
-                    RunningExe = running,
-                    ProfileId = Guid.Empty,
-                });
-                Close(_store);
-                return;
-            }
-
-            PrefixProfile profile;
-            if (_profile.SelectedIndex > 0)
-            {
-                profile = _store.Profiles[_profile.SelectedIndex - 1];
-            }
-            else
-            {
-                var label = _profileLabel.Text?.Trim() ?? "";
-                if (label.Length == 0) label = name;
-                var proton = _protonDir.Text?.Trim() ?? "";
-                if (proton.Length == 0 || !IOPath.IsPathRooted(proton) || !Directory.Exists(proton)
-                    || !File.Exists(IOPath.Combine(proton, "proton")))
-                {
-                    Fail(Localization.T("status.choose_proton_dir"));
-                    return;
-                }
-                proton = LinuxProcess.Canonical(proton) ?? IOPath.GetFullPath(proton).TrimEnd('/');
-                var owned = _ownedMode.IsChecked == true;
-                var id = Guid.NewGuid();
-                string prefix;
-                if (owned)
-                {
-                    prefix = Library.OwnedPrefixRoot(id);
-                }
-                else
-                {
-                    var rawPrefix = _prefixRoot.Text?.Trim() ?? "";
-                    if (!TryNormalizeExistingPrefix(rawPrefix, out prefix, out var prefixError))
-                    {
-                        Fail(prefixError);
-                        return;
-                    }
-                }
-
-                // Reuse an existing profile for the same canonical prefix; never register a conflicting Proton.
-                var identity = Library.CanonicalPrefixIdentity(prefix);
-                PrefixProfile? same = identity is null
-                    ? null
-                    : _store.Profiles.FirstOrDefault(p => Library.CanonicalPrefixIdentity(p.PrefixRoot) == identity);
-                if (same is not null)
-                {
-                    var sameProton = string.IsNullOrWhiteSpace(same.ProtonDir)
-                        ? ""
-                        : (LinuxProcess.Canonical(same.ProtonDir) ?? IOPath.GetFullPath(same.ProtonDir).TrimEnd('/'));
-                    if (sameProton == proton)
-                    {
-                        profile = same;
-                    }
-                    else if (sameProton.Length == 0)
-                    {
-                        var updated = same with { ProtonDir = proton };
-                        var idx = _store.Profiles.FindIndex(p => p.Id == same.Id);
-                        if (idx >= 0) _store.Profiles[idx] = updated;
-                        profile = updated;
-                    }
-                    else
-                    {
-                        Fail(Localization.F("add_game.err.proton_conflict", ("proton", same.ProtonDir)));
-                        return;
-                    }
-                }
-                else
-                {
-                    profile = new PrefixProfile
-                    {
-                        Id = id, Label = label, PrefixRoot = prefix, ProtonDir = proton, Owned = owned,
-                    };
-                    _store.Profiles.Add(profile);
-                }
-            }
-
-            _store.LocalGames.Add(new LocalGame
-            {
-                Id = Guid.NewGuid(),
-                Name = name,
-                GameExe = exe,
-                RunningExe = running,
-                ProfileId = profile.Id,
-            });
-            Close(_store);
-        }
-        catch (Exception e)
-        {
-            Fail(e.Message);
-        }
-    }
+    // ---- Error display (validation itself lives in Workbench.AddLocalGameAsync) ----
 
     void Fail(string message)
     {
@@ -575,12 +475,4 @@ public sealed class AddGameDialog : Window
         _errorBanner.IsVisible = false;
     }
 
-    internal static bool TryAbsoluteExe(string? raw, out string path, out string error) =>
-        LocalGameValidation.TryAbsoluteExe(raw, out path, out error);
-
-    internal static bool IsValidExistingPrefix(string prefix) =>
-        LocalGameValidation.TryNormalizeExistingPrefix(prefix, out _, out _);
-
-    internal static bool TryNormalizeExistingPrefix(string prefix, out string canonical, out string error) =>
-        LocalGameValidation.TryNormalizeExistingPrefix(prefix, out canonical, out error);
 }

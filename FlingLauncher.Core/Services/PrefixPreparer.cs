@@ -288,6 +288,92 @@ public static class PrefixPreparer
         return Path.Combine(parent, ".fling-launcher-backups");
     }
 
+    /// <summary>Shared tail of both prepare pipelines once missing verbs are known: staged backup of
+    /// the prefix (when <paramref name="backup"/>), Windows-version save, verb install, version
+    /// restore, wineserver-idle wait, runtime verification. Command shapes differ per scope
+    /// (UMU vs protontricks) and arrive as delegates; sequencing and messages are one.</summary>
+    static async Task<PrepareOutcome> BackupAndInstallAsync(
+        IProcessRunner runner,
+        string canonicalPrefix,
+        bool backup,
+        string backupParent,
+        string backupLeafPrefix,
+        string backupProgress,
+        Func<Task<(int Rc, string Stdout, string Stderr)>> readVersion,
+        Func<Task<(int Rc, string Output)>> install,
+        Func<string, Task<(int Rc, string Output)>> restoreVersion,
+        Func<Task<bool>> waitIdle,
+        string installProgress,
+        Action<string?> onBackupCreated,
+        Action<string>? progress,
+        CancellationToken ct)
+    {
+        string? backupTarget = null;
+        if (backup)
+        {
+            progress?.Invoke(backupProgress);
+            Directory.CreateDirectory(backupParent);
+            var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..6];
+            var candidateBackup = Path.Combine(backupParent, backupLeafPrefix + stamp);
+            var stage = Path.Combine(backupParent, ".stage-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(stage);
+            var copy = new ProcessSpec
+            {
+                Executable = "cp",
+                Arguments = ["-a", "--reflink=auto", "--", canonicalPrefix, Path.Combine(stage, "pfx")],
+            };
+            var (crc, cout) = await runner.RunAsync(copy, ct).ConfigureAwait(false);
+            if (crc != 0 || !Directory.Exists(Path.Combine(stage, "pfx")))
+            {
+                try { Directory.Delete(stage, recursive: true); } catch { }
+                return new PrepareOutcome(false, $"Backup failed; nothing was installed. {Tail(cout)}");
+            }
+            if (Directory.Exists(candidateBackup))
+            {
+                try { Directory.Delete(stage, recursive: true); } catch { }
+                return new PrepareOutcome(false, "Backup target already exists; nothing was installed.");
+            }
+            Directory.Move(stage, candidateBackup);
+            backupTarget = candidateBackup;
+            onBackupCreated(candidateBackup);
+            if (IsPrefixInUse(canonicalPrefix))
+                return new PrepareOutcome(false,
+                    "A wineserver appeared during backup; nothing was installed.", backupTarget);
+        }
+
+        progress?.Invoke("Reading effective Windows version…");
+        var (qrc, qstdout, qstderr) = await readVersion().ConfigureAwait(false);
+        if (qrc != 0)
+            return new PrepareOutcome(false,
+                $"Could not read effective Windows version (exit {qrc}): {Tail(qstdout + qstderr)}", backupTarget);
+        string version;
+        try { version = ParseWindowsVersionOutput(qstdout); }
+        catch (PrepareException e) { return new PrepareOutcome(false, e.Message, backupTarget); }
+
+        progress?.Invoke(installProgress);
+        var (wrc, wout) = await install().ConfigureAwait(false);
+        progress?.Invoke($"Restoring Windows version '{version}'…");
+        var (rrc, rout) = await restoreVersion(version).ConfigureAwait(false);
+        if (wrc != 0)
+            return new PrepareOutcome(false,
+                $"Installer failed (exit {wrc}){(rrc != 0 ? $"; restoring Windows version also failed (exit {rrc}): {Tail(rout)}" : "")}: {Tail(wout)}",
+                backupTarget);
+        if (rrc != 0)
+            return new PrepareOutcome(false,
+                $"Installer succeeded but restoring Windows version '{version}' failed (exit {rrc}): {Tail(rout)}",
+                backupTarget);
+        progress?.Invoke("Waiting for wineserver to exit…");
+        if (!await waitIdle().ConfigureAwait(false))
+            return new PrepareOutcome(false,
+                "A wineserver is still running on this prefix; close it and verify again.", backupTarget);
+        progress?.Invoke("Verifying runtimes…");
+        var after = ProtonRuntime.ReadRuntimeStatus(canonicalPrefix);
+        if (!after.Ready)
+            return new PrepareOutcome(false,
+                $"Runtimes still missing after setup: {string.Join(", ", after.Missing)}.", backupTarget);
+        return new PrepareOutcome(true, "Prefix prepared: .NET 4.8 and VC++ 2022 ready.", backupTarget);
+    }
+
     /// <summary>Local/external profile setup via UMU + winetricks: app-owned profiles initialize if
     /// missing; existing external/Faugus prefixes are backed up before installing only the missing
     /// verbs in order, saving/restoring the effective Windows version around the installers.</summary>
@@ -336,74 +422,18 @@ public static class PrefixPreparer
             var missing = MissingVerbs(status);
             if (missing.Count == 0) return new PrepareOutcome(true, "Prefix already has .NET 4.8 and VC++ 2022.");
 
-            if (!profile.Owned)
-            {
-                progress?.Invoke("Backing up external prefix…");
-                var backupParent = ExternalBackupParent(canonical);
-                Directory.CreateDirectory(backupParent);
-                var prefixName = Path.GetFileName(canonical.TrimEnd(Path.DirectorySeparatorChar));
-                var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..6];
-                var candidateBackup = Path.Combine(backupParent, $"{prefixName}-pre-setup-{stamp}");
-                var stage = Path.Combine(backupParent, ".stage-" + Guid.NewGuid().ToString("N"));
-                Directory.CreateDirectory(stage);
-                var copy = new ProcessSpec
-                {
-                    Executable = "cp",
-                    Arguments = ["-a", "--reflink=auto", "--", canonical, Path.Combine(stage, "pfx")],
-                };
-                var (crc, cout) = await runner.RunAsync(copy, ct).ConfigureAwait(false);
-                if (crc != 0 || !Directory.Exists(Path.Combine(stage, "pfx")))
-                {
-                    try { Directory.Delete(stage, recursive: true); } catch { }
-                    return new PrepareOutcome(false, $"Backup failed; nothing was installed. {Tail(cout)}");
-                }
-                if (Directory.Exists(candidateBackup))
-                {
-                    try { Directory.Delete(stage, recursive: true); } catch { }
-                    return new PrepareOutcome(false, "Backup target already exists; nothing was installed.");
-                }
-                Directory.Move(stage, candidateBackup);
-                backupTarget = candidateBackup;
-                if (IsPrefixInUse(canonical))
-                    return new PrepareOutcome(false,
-                        "A wineserver appeared during backup; nothing was installed.", backupTarget);
-            }
-
-            progress?.Invoke("Reading effective Windows version…");
-            var (qrc, qstdout, qstderr) = await runner.RunSplitAsync(
-                    UmuWinecfgVersion(canonical, profile.ProtonDir, "", query: true), ct)
-                .ConfigureAwait(false);
-            if (qrc != 0)
-                return new PrepareOutcome(false,
-                    $"Could not read effective Windows version (exit {qrc}): {Tail(qstdout + qstderr)}", backupTarget);
-            string version;
-            try { version = ParseWindowsVersionOutput(qstdout); }
-            catch (PrepareException e) { return new PrepareOutcome(false, e.Message, backupTarget); }
-
-            progress?.Invoke($"Installing missing runtimes ({string.Join(", ", missing)})…");
-            var (wrc, wout) = await runner.RunAsync(UmuWinetricksCommand(canonical, profile.ProtonDir, missing), ct)
-                .ConfigureAwait(false);
-            progress?.Invoke($"Restoring Windows version '{version}'…");
-            var (rrc, rout) = await runner.RunAsync(UmuWinecfgVersion(canonical, profile.ProtonDir, version, query: false), ct)
-                .ConfigureAwait(false);
-            if (wrc != 0)
-                return new PrepareOutcome(false,
-                    $"Installer failed (exit {wrc}){(rrc != 0 ? $"; restoring Windows version also failed (exit {rrc}): {Tail(rout)}" : "")}: {Tail(wout)}",
-                    backupTarget);
-            if (rrc != 0)
-                return new PrepareOutcome(false,
-                    $"Installer succeeded but restoring Windows version '{version}' failed (exit {rrc}): {Tail(rout)}",
-                    backupTarget);
-            progress?.Invoke("Waiting for wineserver to exit…");
-            if (!await WaitForPrefixIdleAsync(canonical, ct: ct).ConfigureAwait(false))
-                return new PrepareOutcome(false,
-                    "A wineserver is still running on this prefix; close it and verify again.", backupTarget);
-            progress?.Invoke("Verifying runtimes…");
-            var after = ProtonRuntime.ReadRuntimeStatus(canonical);
-            if (!after.Ready)
-                return new PrepareOutcome(false,
-                    $"Runtimes still missing after setup: {string.Join(", ", after.Missing)}.", backupTarget);
-            return new PrepareOutcome(true, "Prefix prepared: .NET 4.8 and VC++ 2022 ready.", backupTarget);
+            return await BackupAndInstallAsync(runner, canonical,
+                backup: !profile.Owned,
+                backupParent: ExternalBackupParent(canonical),
+                backupLeafPrefix: $"{Path.GetFileName(canonical.TrimEnd(Path.DirectorySeparatorChar))}-pre-setup-",
+                backupProgress: "Backing up external prefix…",
+                readVersion: () => runner.RunSplitAsync(UmuWinecfgVersion(canonical, profile.ProtonDir, "", query: true), ct),
+                install: () => runner.RunAsync(UmuWinetricksCommand(canonical, profile.ProtonDir, missing), ct),
+                restoreVersion: v => runner.RunAsync(UmuWinecfgVersion(canonical, profile.ProtonDir, v, query: false), ct),
+                waitIdle: () => WaitForPrefixIdleAsync(canonical, ct: ct),
+                installProgress: $"Installing missing runtimes ({string.Join(", ", missing)})…",
+                onBackupCreated: b => backupTarget = b,
+                progress, ct).ConfigureAwait(false);
         }
         catch (Exception e) when (e is PrepareException or System.ComponentModel.Win32Exception
             or InvalidOperationException or IOException or UnauthorizedAccessException)
@@ -493,75 +523,18 @@ public static class PrefixPreparer
             if (LinuxProcess.ListProcesses().Any(p => p.Name is "steam" or "steamwebhelper"))
                 return new PrepareOutcome(false, "Steam was reopened; close it before preparing the prefix.");
 
-            progress?.Invoke("Backing up prefix…");
-            var backupParent = Path.Combine(game.CompatData, ".fling-launcher-backups");
-            Directory.CreateDirectory(backupParent);
-            var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..6];
-            var candidateBackup = Path.Combine(backupParent, "pre-setup-" + stamp);
-            var stage = Path.Combine(backupParent, ".stage-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(stage);
-            var copy = new ProcessSpec
-            {
-                Executable = "cp",
-                Arguments = ["-a", "--reflink=auto", "--", pfx, Path.Combine(stage, "pfx")],
-            };
-            var (crc, cout) = await runner.RunAsync(copy, ct).ConfigureAwait(false);
-            if (crc != 0 || !Directory.Exists(Path.Combine(stage, "pfx")))
-            {
-                try { Directory.Delete(stage, recursive: true); } catch { }
-                return new PrepareOutcome(false, $"Backup failed; nothing was installed. {Tail(cout)}");
-            }
-            if (Directory.Exists(candidateBackup))
-            {
-                try { Directory.Delete(stage, recursive: true); } catch { }
-                return new PrepareOutcome(false, "Backup target already exists; nothing was installed.");
-            }
-            Directory.Move(stage, candidateBackup);
-            backupTarget = candidateBackup;
-            if (IsPrefixInUse(pfx))
-                return new PrepareOutcome(false,
-                    "A wineserver appeared during backup; nothing was installed.", backupTarget);
-
-            progress?.Invoke("Reading effective Windows version…");
-            var (vqrc, vqstdout, vqstderr) = await runner.RunSplitAsync(
-                    Scoped(ProtontricksWinecfg(game.AppId, query: true)), ct)
-                .ConfigureAwait(false);
-            if (vqrc != 0)
-                return new PrepareOutcome(false,
-                    $"Could not read effective Windows version (exit {vqrc}): {Tail(vqstdout + vqstderr)}", backupTarget);
-            string version;
-            try { version = ParseWindowsVersionOutput(vqstdout); }
-            catch (PrepareException e)
-            {
-                return new PrepareOutcome(false, e.Message, backupTarget);
-            }
-
-            progress?.Invoke($"Installing missing runtimes ({string.Join(", ", missing)}) via protontricks…");
-            var (wrc, wout) = await runner.RunAsync(Scoped(ProtontricksWinetricks(game.AppId, missing)), ct)
-                .ConfigureAwait(false);
-            progress?.Invoke($"Restoring Windows version '{version}'…");
-            var (rrc, rout) = await runner.RunAsync(Scoped(ProtontricksWinecfg(game.AppId, query: false, version)), ct)
-                .ConfigureAwait(false);
-            if (wrc != 0)
-                return new PrepareOutcome(false,
-                    $"Installer failed (exit {wrc}){(rrc != 0 ? $"; restoring Windows version also failed (exit {rrc}): {Tail(rout)}" : "")}: {Tail(wout)}",
-                    backupTarget);
-            if (rrc != 0)
-                return new PrepareOutcome(false,
-                    $"Installer succeeded but restoring Windows version '{version}' failed (exit {rrc}): {Tail(rout)}",
-                    backupTarget);
-            progress?.Invoke("Waiting for wineserver to exit…");
-            if (!await WaitForPrefixIdleAsync(pfx, runner, Scoped(ProtontricksWaitWineserver(game.AppId)),
-                    ct: ct).ConfigureAwait(false))
-                return new PrepareOutcome(false,
-                    "A wineserver is still running on this prefix; close it and verify again.", backupTarget);
-            progress?.Invoke("Verifying runtimes…");
-            var after = ProtonRuntime.ReadRuntimeStatus(pfx);
-            if (!after.Ready)
-                return new PrepareOutcome(false,
-                    $"Runtimes still missing after setup: {string.Join(", ", after.Missing)}",
-                    backupTarget);
-            return new PrepareOutcome(true, "Prefix prepared: .NET 4.8 and VC++ 2022 ready.", backupTarget);
+            return await BackupAndInstallAsync(runner, pfx,
+                backup: true,
+                backupParent: Path.Combine(game.CompatData, ".fling-launcher-backups"),
+                backupLeafPrefix: "pre-setup-",
+                backupProgress: "Backing up prefix…",
+                readVersion: () => runner.RunSplitAsync(Scoped(ProtontricksWinecfg(game.AppId, query: true)), ct),
+                install: () => runner.RunAsync(Scoped(ProtontricksWinetricks(game.AppId, missing)), ct),
+                restoreVersion: v => runner.RunAsync(Scoped(ProtontricksWinecfg(game.AppId, query: false, v)), ct),
+                waitIdle: () => WaitForPrefixIdleAsync(pfx, runner, Scoped(ProtontricksWaitWineserver(game.AppId)), ct: ct),
+                installProgress: $"Installing missing runtimes ({string.Join(", ", missing)}) via protontricks…",
+                onBackupCreated: b => backupTarget = b,
+                progress, ct).ConfigureAwait(false);
         }
         catch (Exception e) when (e is PrepareException or System.ComponentModel.Win32Exception
             or InvalidOperationException or IOException or UnauthorizedAccessException)
