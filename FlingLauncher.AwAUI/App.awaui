@@ -13,13 +13,13 @@
             </div>
         </div>
         <div class="topbar-actions">
-            <Button id="lang-toggle" class="ghost-btn" IsEnabled="!_busy.Value" @onclick="ToggleLanguage">@_langBadge.Value</Button>
+            <Button id="lang-toggle" class="ghost-btn" IsEnabled="!Model.Busy" @onclick="ToggleLanguage">@LangBadge()</Button>
             <Button id="theme-toggle" class="icon-btn" @onclick="ToggleTheme">
                 <UI.Svg Document="@(_dark.Value ? Icons.Sun : Icons.Moon)" Width="16" Height="16" />
             </Button>
             <div class="v-sep"></div>
-            <Button id="refresh-lib" IsEnabled="!_busy.Value" @onclick="OnRefreshLibraryClick">@T("topbar.refresh_library")</Button>
-            <Button id="add-game" IsEnabled="!_busy.Value" @onclick="OpenAddGameModal">@T("topbar.add_game")</Button>
+            <Button id="refresh-lib" IsEnabled="!Model.Busy" @onclick="OnRefreshLibraryClick">@T("topbar.refresh_library")</Button>
+            <Button id="add-game" IsEnabled="!Model.Busy" @onclick="OpenAddGameModal">@T("topbar.add_game")</Button>
         </div>
     </div>
 
@@ -29,21 +29,21 @@
         <div class="rail">
             <div class="rail-header">
                 <text class="section-title">@T("rail.games")</text>
-                <text class="pill">@VisibleGames().Count</text>
+                <text class="pill">@Model.RailRows.Count</text>
             </div>
             <div class="rail-filter" @onclick="ToggleShowHidden">
-                <div class="@(_showHidden.Value ? "chk chk-on" : "chk")">
-                    @if (_showHidden.Value)
+                <div class="@(Model.ShowHidden ? "chk chk-on" : "chk")">
+                    @if (Model.ShowHidden)
                     {
                         <UI.Svg Document="Icons.Check" Width="10" Height="10" />
                     }
                 </div>
                 <text class="muted">
-                    @(HiddenCount() > 0 ? F("rail.show_hidden_count", ("count", HiddenCount())) : T("rail.show_hidden"))
+                    @(Model.HiddenCount() > 0 ? F("rail.show_hidden_count", ("count", Model.HiddenCount())) : T("rail.show_hidden"))
                 </text>
             </div>
             <div class="rail-list">
-                @foreach (var g in VisibleGames())
+                @foreach (var g in Model.RailRows)
                 {
                     <div @key="g.Key" class="@RailItemClass(g)" @onclick="() => SelectGame(g)">
                         <div class="rail-row-main">
@@ -54,7 +54,7 @@
                                 {
                                     <text class="pill pill-warn">@T("rail.badge.hidden")</text>
                                 }
-                                @if (_selected.Value?.Key == g.Key && _selectedRunning.Value)
+                                @if (Model.Selected?.Key == g.Key && Model.SelectedRunning)
                                 {
                                     <text class="pill pill-ok">@T("game.running_badge")</text>
                                 }
@@ -72,16 +72,16 @@
         <!-- Detail Workspace -->
         <div class="detail">
             <!-- Discovery warnings banner -->
-            @if (_warnings.Value.Count > 0 && !_warningsDismissed.Value)
+            @if (Model.Warnings.Count > 0 && !Model.WarningsDismissed)
             {
                 <div class="warn-banner">
                     <div class="warn-body">
                         <text class="warn-title">@T("warnings.title")</text>
                         <text class="warn-text">
-                            @(string.Join("\n", _warnings.Value.Take(6)) + (_warnings.Value.Count > 6 ? "\n" + F("warnings.more", ("count", _warnings.Value.Count - 6)) : ""))
+                            @(string.Join("\n", Model.Warnings.Take(6)) + (Model.Warnings.Count > 6 ? "\n" + F("warnings.more", ("count", Model.Warnings.Count - 6)) : ""))
                         </text>
                     </div>
-                    <Button class="ghost-btn" @onclick="() => _warningsDismissed.Value = true">@T("warnings.dismiss")</Button>
+                    <Button class="ghost-btn" @onclick="() => Model.DismissWarnings()">@T("warnings.dismiss")</Button>
                 </div>
             }
 
@@ -89,19 +89,19 @@
             <div class="detail-header">
                 <div class="detail-heading">
                     <div class="detail-title-row">
-                        <text class="h1">@(_selected.Value?.Name ?? T("header.library"))</text>
-                        @if (_selected.Value is { } selHdr)
+                        <text class="h1">@(Model.Selected?.Name ?? T("header.library"))</text>
+                        @if (Model.Selected is { } selHdr)
                         {
                             <text class="pill">@selHdr.Kind</text>
                         }
                     </div>
                     <text class="muted">
-                        @(_selected.Value is { } s
+                        @(Model.Selected is { } s
                             ? F(s.Hidden ? "header.entry_subtitle_hidden" : "header.entry_subtitle", ("kind", s.Kind))
                             : T("header.empty_subtitle"))
                     </text>
                 </div>
-                <Button id="fling-page-btn" class="ghost-btn" IsEnabled="_selected.Value is not null" @onclick="OpenFlingPage">
+                <Button id="fling-page-btn" class="ghost-btn" IsEnabled="Model.Selected is not null" @onclick="OpenFlingPage">
                     <div class="btn-inline">
                         <text>@T("header.fling_page")</text>
                         <UI.Svg Document="Icons.ExternalLink" Width="12" Height="12" />
@@ -111,10 +111,10 @@
 
             <!-- 4-Step Flow Stepper -->
             <div class="stepper">
-                <div class="@StepTabClass(FlowStep.Trainer)" @onclick="() => _step.Value = FlowStep.Trainer">
+                <div class="@StepTabClass(FlowStep.Trainer)" @onclick="() => Model.Step = FlowStep.Trainer">
                     <div class="step-top">
-                        <div class="@StepDotClass(HasVerifiedTrainer(), false, _step.Value == FlowStep.Trainer)">
-                            @if (HasVerifiedTrainer())
+                        <div class="@StepDotClass(Model.HasVerifiedTrainer(), false, Model.Step == FlowStep.Trainer)">
+                            @if (Model.HasVerifiedTrainer())
                             {
                                 <UI.Svg Document="Icons.Check" Width="10" Height="10" />
                             }
@@ -130,10 +130,10 @@
                     <text class="step-sub">@TrainerStepSub()</text>
                 </div>
 
-                <div class="@StepTabClass(FlowStep.Prefix)" @onclick="() => _step.Value = FlowStep.Prefix">
+                <div class="@StepTabClass(FlowStep.Prefix)" @onclick="() => Model.Step = FlowStep.Prefix">
                     <div class="step-top">
-                        <div class="@StepDotClass(_prefix.Value.Ready, _selected.Value is not null && !_prefix.Value.Ready, _step.Value == FlowStep.Prefix)">
-                            @if (_prefix.Value.Ready)
+                        <div class="@StepDotClass(Model.Prefix.Ready, Model.Selected is not null && !Model.Prefix.Ready, Model.Step == FlowStep.Prefix)">
+                            @if (Model.Prefix.Ready)
                             {
                                 <UI.Svg Document="Icons.Check" Width="10" Height="10" />
                             }
@@ -144,13 +144,13 @@
                         </div>
                         <text class="step-title">@T(OperatingSystem.IsWindows() ? "step.prefix.title_windows" : "step.prefix.title")</text>
                     </div>
-                    <text class="step-sub">@(_selected.Value is null ? T("step.prefix.sub.check") : _prefix.Value.Summary)</text>
+                    <text class="step-sub">@(Model.Selected is null ? T("step.prefix.sub.check") : Model.Prefix.Summary)</text>
                 </div>
 
-                <div class="@StepTabClass(FlowStep.Game)" @onclick="() => _step.Value = FlowStep.Game">
+                <div class="@StepTabClass(FlowStep.Game)" @onclick="() => Model.Step = FlowStep.Game">
                     <div class="step-top">
-                        <div class="@StepDotClass(_selectedRunning.Value, false, _step.Value == FlowStep.Game || _waitingForGame.Value)">
-                            @if (_selectedRunning.Value)
+                        <div class="@StepDotClass(Model.SelectedRunning, false, Model.Step == FlowStep.Game || Model.WaitingForGame)">
+                            @if (Model.SelectedRunning)
                             {
                                 <UI.Svg Document="Icons.Check" Width="10" Height="10" />
                             }
@@ -164,10 +164,10 @@
                     <text class="step-sub">@GameStepSub()</text>
                 </div>
 
-                <div class="@StepTabClass(FlowStep.Launch)" @onclick="() => _step.Value = FlowStep.Launch">
+                <div class="@StepTabClass(FlowStep.Launch)" @onclick="() => Model.Step = FlowStep.Launch">
                     <div class="step-top">
-                        <div class="@StepDotClass(IsAllReady(), false, _step.Value == FlowStep.Launch)">
-                            @if (IsAllReady())
+                        <div class="@StepDotClass(Model.IsAllReady(), false, Model.Step == FlowStep.Launch)">
+                            @if (Model.IsAllReady())
                             {
                                 <UI.Svg Document="Icons.Check" Width="10" Height="10" />
                             }
@@ -183,24 +183,24 @@
             </div>
 
             <!-- Activity indicator -->
-            @if (_working.Value)
+            @if (Model.Working)
             {
                 <ProgressBar IsIndeterminate="true" />
             }
 
             <!-- ==================== STEP 1: TRAINER ==================== -->
-            @if (_step.Value == FlowStep.Trainer)
+            @if (Model.Step == FlowStep.Trainer)
             {
                 <div class="card">
                     <div class="card-header">
                         <div class="inline-group">
                             <text class="section-title">@T("trainer.heading")</text>
-                            @if (_releases.Value.Count > 0)
+                            @if (Model.Releases.Count > 0)
                             {
-                                <text class="pill">@_releases.Value.Count</text>
+                                <text class="pill">@Model.Releases.Count</text>
                             }
                         </div>
-                        <Button class="ghost-btn" IsEnabled="_selected.Value is not null && !_busy.Value" @onclick="OnRefreshCatalogClick">
+                        <Button class="ghost-btn" IsEnabled="Model.Selected is not null && !Model.Busy" @onclick="OnRefreshCatalogClick">
                             <div class="btn-inline">
                                 <UI.Svg Document="Icons.Refresh" Width="12" Height="12" />
                                 <text>@T("trainer.refresh_catalog")</text>
@@ -212,39 +212,39 @@
                         <input id="search-box"
                                class="text-input flex-1"
                                @bind="_searchQuery"
-                               placeholder="@(_selected.Value is { } sg ? F("trainer.search.placeholder_game", ("game", sg.Name)) : T("trainer.search.placeholder_empty"))"
+                               placeholder="@(Model.Selected is { } sg ? F("trainer.search.placeholder_game", ("game", sg.Name)) : T("trainer.search.placeholder_empty"))"
                                @onsubmit="OnSearchClick" />
                         <Button id="search-btn"
-                                IsAccent="_selected.Value is not null && !HasVerifiedTrainer() && _selectedRelease.Value is null"
-                                IsEnabled="_selected.Value is not null && !_busy.Value"
+                                IsAccent="Model.Selected is not null && !Model.HasVerifiedTrainer() && Model.SelectedRelease is null"
+                                IsEnabled="Model.Selected is not null && !Model.Busy"
                                 @onclick="OnSearchClick">@T("trainer.search.button")</Button>
                     </div>
 
-                    @if (_catalogMatches.Value.Count > 1)
+                    @if (Model.CatalogMatches.Count > 1)
                     {
                         <div class="match-picker">
                             <text class="muted">@T("trainer.matched_page")</text>
                             <div class="match-chips">
-                                @for (int i = 0; i < _catalogMatches.Value.Count; i++)
+                                @for (int i = 0; i < Model.CatalogMatches.Count; i++)
                                 {
                                     var idx = i;
-                                    var entry = _catalogMatches.Value[i];
+                                    var entry = Model.CatalogMatches[i];
                                     <Button @key="entry.Slug"
-                                            class="@(idx == _selectedMatchIndex.Value ? "chip chip-active" : "chip")"
+                                            class="@(idx == Model.SelectedMatchIndex ? "chip chip-active" : "chip")"
                                             @onclick="() => SelectCatalogMatch(idx)">@entry.Title</Button>
                                 }
                             </div>
                         </div>
                     }
 
-                    @if (_releases.Value.Count == 0)
+                    @if (Model.Releases.Count == 0)
                     {
                         <text class="muted">@T("trainer.releases.empty")</text>
                     }
                     else
                     {
                         <div class="list list-scroll">
-                            @foreach (var rel in _releases.Value)
+                            @foreach (var rel in Model.Releases)
                             {
                                 <div @key="rel.DownloadUrl" class="@ReleaseRowClass(rel)" @onclick="() => SelectRelease(rel)">
                                     <text class="row-label">@rel.Label</text>
@@ -253,14 +253,14 @@
                         </div>
                     }
 
-                    @if (_selected.Value is not null && _selectedRelease.Value is { } dlRel && !HasVerifiedTrainer())
+                    @if (Model.Selected is not null && Model.SelectedRelease is { } dlRel && !Model.HasVerifiedTrainer())
                     {
                         <div class="download-bar">
                             <div class="download-meta">
                                 <text class="muted-xs">@T("trainer.selected_release")</text>
                                 <text class="row-label-bold">@dlRel.Label</text>
                             </div>
-                            <Button IsAccent="true" IsEnabled="!_busy.Value" @onclick="OnDownloadClick">@T("trainer.download_button")</Button>
+                            <Button IsAccent="true" IsEnabled="!Model.Busy" @onclick="OnDownloadClick">@T("trainer.download_button")</Button>
                         </div>
                     }
 
@@ -268,20 +268,20 @@
 
                     <div class="card-header">
                         <text class="section-title">@T("trainer.downloaded.heading")</text>
-                        @if (_downloaded.Value.Count > 0)
+                        @if (Model.Downloaded.Count > 0)
                         {
-                            <Button class="danger-ghost-btn" IsEnabled="!_busy.Value" @onclick="OnDeleteAllDownloadedClick">@T("trainer.downloaded.delete_all")</Button>
+                            <Button class="danger-ghost-btn" IsEnabled="!Model.Busy" @onclick="OnDeleteAllDownloadedClick">@T("trainer.downloaded.delete_all")</Button>
                         }
                     </div>
 
-                    @if (_downloaded.Value.Count == 0)
+                    @if (Model.Downloaded.Count == 0)
                     {
                         <text class="muted">@T("trainer.downloaded.empty")</text>
                     }
                     else
                     {
                         <div class="list list-scroll">
-                            @foreach (var dl in _downloaded.Value)
+                            @foreach (var dl in Model.Downloaded)
                             {
                                 <div @key="dl.Dir" class="@DownloadedRowClass(dl)" @onclick="() => SelectDownloaded(dl)">
                                     <text class="row-label">@dl.Record.Label</text>
@@ -297,42 +297,42 @@
 
             <!-- Step 2: Prefix -->
             @* razor step comment *@
-            else if (_step.Value == FlowStep.Prefix)
+            else if (Model.Step == FlowStep.Prefix)
             {
                 <div class="card">
                     <div class="card-header">
                         <text class="section-title">@T(OperatingSystem.IsWindows() ? "prefix.heading_windows" : "prefix.heading")</text>
-                        @if (_prefix.Value.BadgeLabel is { } badge)
+                        @if (Model.Prefix.BadgeLabel is { } badge)
                         {
-                            <text class="@(_prefix.Value.BadgeOk ? "pill pill-ok" : _prefix.Value.BadgeWarn ? "pill pill-warn" : "pill")">@badge</text>
+                            <text class="@(Model.Prefix.BadgeOk ? "pill pill-ok" : Model.Prefix.BadgeWarn ? "pill pill-warn" : "pill")">@badge</text>
                         }
                     </div>
 
                     <div class="kv-grid">
                         <div class="kv-row">
                             <text class="kv-key">@T(OperatingSystem.IsWindows() ? "prefix.label.game_folder" : "prefix.label.prefix")</text>
-                            <text class="mono">@_prefix.Value.PrefixPath</text>
+                            <text class="mono">@Model.Prefix.PrefixPath</text>
                         </div>
                         @if (!OperatingSystem.IsWindows())
                         {
                             <div class="kv-row">
                                 <text class="kv-key">@T("prefix.label.proton")</text>
-                                <text class="mono">@_prefix.Value.ProtonPath</text>
+                                <text class="mono">@Model.Prefix.ProtonPath</text>
                             </div>
                         }
                         <div class="kv-row">
                             <text class="kv-key">.NET 4.8</text>
-                            <text class="@(_prefix.Value.DotNetOk ? "pill pill-ok" : _prefix.Value.DotNetWarn ? "pill pill-warn" : "pill")">@_prefix.Value.DotNetLabel</text>
+                            <text class="@(Model.Prefix.DotNetOk ? "pill pill-ok" : Model.Prefix.DotNetWarn ? "pill pill-warn" : "pill")">@Model.Prefix.DotNetLabel</text>
                         </div>
                         <div class="kv-row">
                             <text class="kv-key">VC++ 2022</text>
-                            <text class="@(_prefix.Value.VcOk ? "pill pill-ok" : _prefix.Value.VcWarn ? "pill pill-warn" : "pill")">@_prefix.Value.VcLabel</text>
+                            <text class="@(Model.Prefix.VcOk ? "pill pill-ok" : Model.Prefix.VcWarn ? "pill pill-warn" : "pill")">@Model.Prefix.VcLabel</text>
                         </div>
                     </div>
 
-                    @if (_prefix.Value.DiagText.Length > 0)
+                    @if (Model.Prefix.DiagText.Length > 0)
                     {
-                        <text class="muted">@_prefix.Value.DiagText</text>
+                        <text class="muted">@Model.Prefix.DiagText</text>
                     }
 
                     <div class="divider"></div>
@@ -340,110 +340,110 @@
                     <div class="btn-row">
                         @if (!OperatingSystem.IsWindows())
                         {
-                            <Button IsAccent="_selected.Value is not null && !_prefix.Value.Ready && _prefix.Value.CanPrepare && !_selectedRunning.Value"
-                                    IsEnabled="_selected.Value is not null && !_busy.Value && !_selectedRunning.Value && !_prefix.Value.Ready"
+                            <Button IsAccent="Model.Selected is not null && !Model.Prefix.Ready && Model.Prefix.CanPrepare && !Model.SelectedRunning"
+                                    IsEnabled="Model.Selected is not null && !Model.Busy && !Model.SelectedRunning && !Model.Prefix.Ready"
                                     @onclick="OnPreparePrefixClick">
-                                @(_busy.Value ? T("prefix.preparing_button") : T("prefix.prepare_button"))
+                                @(Model.Busy ? T("prefix.preparing_button") : T("prefix.prepare_button"))
                             </Button>
                         }
-                        @if (_selected.Value is not null && _prefix.Value.Ready)
+                        @if (Model.Selected is not null && Model.Prefix.Ready)
                         {
-                            <Button class="ghost-btn" @onclick="() => _step.Value = FlowStep.Game">@T("prefix.continue_to_game")</Button>
+                            <Button class="ghost-btn" @onclick="() => Model.Step = FlowStep.Game">@T("prefix.continue_to_game")</Button>
                         }
                     </div>
                 </div>
             }
 
             <!-- Step 3: Game -->
-            else if (_step.Value == FlowStep.Game)
+            else if (Model.Step == FlowStep.Game)
             {
                 <div class="card">
                     <div class="card-header">
                         <text class="section-title">@T("game.heading")</text>
-                        @if (_selectedRunning.Value)
+                        @if (Model.SelectedRunning)
                         {
                             <text class="pill pill-ok">@T("game.running_badge")</text>
                         }
                     </div>
                     <text class="muted">@GameStepDescription()</text>
                     <div class="btn-row">
-                        <Button IsAccent="_selected.Value is not null && !_selectedRunning.Value && ((HasVerifiedTrainer() && _prefix.Value.Ready) || _prefix.Value.NeedsFirstLaunch)"
-                                IsEnabled="_selected.Value is not null && !_busy.Value && !_selectedRunning.Value"
+                        <Button IsAccent="Model.Selected is not null && !Model.SelectedRunning && ((Model.HasVerifiedTrainer() && Model.Prefix.Ready) || Model.Prefix.NeedsFirstLaunch)"
+                                IsEnabled="Model.Selected is not null && !Model.Busy && !Model.SelectedRunning"
                                 @onclick="OnStartGameClick">@StartButtonLabel()</Button>
-                        @if (_waitingForGame.Value)
+                        @if (Model.WaitingForGame)
                         {
                             <Button class="ghost-btn" @onclick="CancelGameWait">@T("game.cancel_wait")</Button>
                         }
-                        @if (_selected.Value is not null && _selectedRunning.Value && HasVerifiedTrainer() && _prefix.Value.Ready)
+                        @if (Model.Selected is not null && Model.SelectedRunning && Model.HasVerifiedTrainer() && Model.Prefix.Ready)
                         {
-                            <Button class="ghost-btn" @onclick="() => _step.Value = FlowStep.Launch">@T("game.continue_to_launch")</Button>
+                            <Button class="ghost-btn" @onclick="() => Model.Step = FlowStep.Launch">@T("game.continue_to_launch")</Button>
                         }
                     </div>
                 </div>
             }
 
             <!-- Step 4: Launch -->
-            else if (_step.Value == FlowStep.Launch)
+            else if (Model.Step == FlowStep.Launch)
             {
                 <div class="card card-elevated">
                     <text class="section-title">@T("launch.heading")</text>
                     <text class="sig-line">
-                        @(_selected.Value is null
+                        @(Model.Selected is null
                             ? T("launch.signature.empty")
-                            : _selectedRelease.Value is { } sr
-                                ? $"{_selected.Value.Name} — {sr.Label}"
-                                : F("launch.signature.none", ("game", _selected.Value.Name)))
+                            : Model.SelectedRelease is { } sr
+                                ? $"{Model.Selected.Name} — {sr.Label}"
+                                : F("launch.signature.none", ("game", Model.Selected.Name)))
                     </text>
 
                     <div class="checklist">
                         <div class="check-row">
-                            <text class="@(HasVerifiedTrainer() ? "check-ok" : "muted")">
-                                @(HasVerifiedTrainer()
-                                    ? F("launch.check.trainer_ready", ("label", _selectedRelease.Value?.Label))
-                                    : _selectedRelease.Value is { } r
+                            <text class="@(Model.HasVerifiedTrainer() ? "check-ok" : "muted")">
+                                @(Model.HasVerifiedTrainer()
+                                    ? F("launch.check.trainer_ready", ("label", Model.SelectedRelease?.Label))
+                                    : Model.SelectedRelease is { } r
                                         ? F("launch.check.trainer_not_downloaded", ("label", r.Label))
                                         : T("launch.check.trainer_none"))
                             </text>
-                            @if (_selected.Value is not null && !HasVerifiedTrainer())
+                            @if (Model.Selected is not null && !Model.HasVerifiedTrainer())
                             {
-                                <Button class="ghost-btn" @onclick="() => _step.Value = FlowStep.Trainer">@T("launch.fix.trainer")</Button>
+                                <Button class="ghost-btn" @onclick="() => Model.Step = FlowStep.Trainer">@T("launch.fix.trainer")</Button>
                             }
                         </div>
 
                         <div class="check-row">
-                            <text class="@(_prefix.Value.Ready ? "check-ok" : _selected.Value is not null ? "check-warn" : "muted")">
-                                @(_prefix.Value.Ready
+                            <text class="@(Model.Prefix.Ready ? "check-ok" : Model.Selected is not null ? "check-warn" : "muted")">
+                                @(Model.Prefix.Ready
                                     ? T(OperatingSystem.IsWindows() ? "launch.check.prefix_ready_windows" : "launch.check.prefix_ready")
-                                    : F("launch.check.prefix_not_ready", ("summary", _prefix.Value.Summary)))
+                                    : F("launch.check.prefix_not_ready", ("summary", Model.Prefix.Summary)))
                             </text>
-                            @if (_selected.Value is not null && !_prefix.Value.Ready)
+                            @if (Model.Selected is not null && !Model.Prefix.Ready)
                             {
-                                <Button class="ghost-btn" @onclick="() => _step.Value = FlowStep.Prefix">
+                                <Button class="ghost-btn" @onclick="() => Model.Step = FlowStep.Prefix">
                                     @T(OperatingSystem.IsWindows() ? "launch.fix.prefix_windows" : "launch.fix.prefix")
                                 </Button>
                             }
                         </div>
 
                         <div class="check-row">
-                            <text class="@(_selectedRunning.Value ? "check-ok" : "muted")">
-                                @(_selectedRunning.Value
-                                    ? F(OperatingSystem.IsWindows() ? "launch.check.game_running_windows" : "launch.check.game_running", ("game", _selected.Value?.Name ?? T("step.game.title")))
-                                    : _waitingForGame.Value
-                                        ? F("launch.check.game_waiting", ("game", _selected.Value?.Name ?? T("step.game.title")))
+                            <text class="@(Model.SelectedRunning ? "check-ok" : "muted")">
+                                @(Model.SelectedRunning
+                                    ? F(OperatingSystem.IsWindows() ? "launch.check.game_running_windows" : "launch.check.game_running", ("game", Model.Selected?.Name ?? T("step.game.title")))
+                                    : Model.WaitingForGame
+                                        ? F("launch.check.game_waiting", ("game", Model.Selected?.Name ?? T("step.game.title")))
                                         : T(OperatingSystem.IsWindows() ? "launch.check.game_not_running_windows" : "launch.check.game_not_running"))
                             </text>
-                            @if (_selected.Value is not null && !_selectedRunning.Value)
+                            @if (Model.Selected is not null && !Model.SelectedRunning)
                             {
-                                <Button class="ghost-btn" @onclick="() => _step.Value = FlowStep.Game">@T("launch.fix.game")</Button>
+                                <Button class="ghost-btn" @onclick="() => Model.Step = FlowStep.Game">@T("launch.fix.game")</Button>
                             }
                         </div>
                     </div>
 
-                    @if (_selected.Value is not null && _selectedRelease.Value is not null)
+                    @if (Model.Selected is not null && Model.SelectedRelease is not null)
                     {
                         <div class="btn-row">
-                            <Button id="primary-launch-btn" IsAccent="true" IsEnabled="!_busy.Value" @onclick="OnPrimaryLaunchClick">
-                                @(HasVerifiedTrainer() ? T("launch.action.run") : T("launch.action.download"))
+                            <Button id="primary-launch-btn" IsAccent="true" IsEnabled="!Model.Busy" @onclick="OnPrimaryLaunchClick">
+                                @(Model.HasVerifiedTrainer() ? T("launch.action.run") : T("launch.action.download"))
                             </Button>
                         </div>
                     }
@@ -455,8 +455,8 @@
     <!-- Status Bar -->
     <div class="footer">
         <div class="footer-left">
-            <div class="@(_statusAttention.Value ? "footer-dot dot-warn-solid" : "footer-dot")"></div>
-            <text class="@(_statusAttention.Value ? "footer-status is-warn" : "footer-status")">@_status.Value</text>
+            <div class="@(Model.StatusAttention ? "footer-dot dot-warn-solid" : "footer-dot")"></div>
+            <text class="@(Model.StatusAttention ? "footer-status is-warn" : "footer-status")">@Model.StatusLine</text>
         </div>
         <text class="footer-hint">@T("footer.shortcuts")</text>
     </div>
@@ -552,10 +552,10 @@
                                 <div class="match-chips">
                                     <Button class="@(_agProfileIndex.Value == 0 ? "chip chip-active" : "chip")"
                                             @onclick="() => _agProfileIndex.Value = 0">@T("add_game.profile.new")</Button>
-                                    @for (int i = 0; i < _store.Profiles.Count; i++)
+                                    @for (int i = 0; i < Model.Profiles.Count; i++)
                                     {
                                         var idx = i + 1;
-                                        var prof = _store.Profiles[i];
+                                        var prof = Model.Profiles[i];
                                         <Button @key="prof.Id"
                                                 class="@(_agProfileIndex.Value == idx ? "chip chip-active" : "chip")"
                                                 @onclick="() => _agProfileIndex.Value = idx">@prof.Label</Button>

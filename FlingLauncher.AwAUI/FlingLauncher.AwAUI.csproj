@@ -18,6 +18,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- AwAUI 0.3.28 generators need Roslyn 5.12 (SDK 11); the repo pin builds with SDK 10,
+         so this project brings its own newer compiler toolset. -->
+    <PackageReference Include="Microsoft.Net.Compilers.Toolset" Version="5.12.0" PrivateAssets="all" />
     <PackageReference Include="AwAUI" Version="0.3.28" />
     <PackageReference Include="AwAUI.Markup" Version="0.3.28" PrivateAssets="all" />
     <PackageReference Include="AwAUI.Desktop" Version="0.3.28" />
