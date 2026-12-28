@@ -3,15 +3,6 @@ using FlingLauncher.Services;
 
 namespace FlingLauncher.Views;
 
-/// <summary>One library rail row: game plus its derived state for display.</summary>
-public sealed record GameRow(GameId Id, string Name, string Kind, string StatusText, bool Hidden = false)
-{
-    public string Key => Id.DiskKey;
-    public bool NotHidden => !Hidden;
-    public string HideTooltip => Hidden ? Localization.T("rail.tooltip.unhide") : Localization.T("rail.tooltip.hide");
-    public string HiddenBadgeText => Localization.T("rail.badge.hidden");
-}
-
 /// <summary>Workbench state shared between views and tests: library rows, selection, search and
 /// releases. Disk/network work runs off the UI thread and posts back via Dispatcher.UIThread.Post,
 /// scoped by GameId and request generation.</summary>

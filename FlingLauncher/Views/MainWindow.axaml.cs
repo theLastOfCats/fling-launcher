@@ -16,7 +16,6 @@ namespace FlingLauncher.Views;
 
 public partial class MainWindow : Window
 {
-    enum FlowStep { Trainer, Prefix, Game, Launch }
     enum PrimaryActionKind { Search, Download, RunTrainer }
 
     readonly HttpClient _http = TrainerDownload.CreateClient();
@@ -47,9 +46,6 @@ public partial class MainWindow : Window
     PrimaryActionKind _primaryActionKind = PrimaryActionKind.Search;
     string _theme = "dark";
     CancellationTokenSource? _waitCts;
-
-    sealed record RowTarget(bool Ok, string Error, RunningTarget? Target, SteamGame? Steam,
-        PrefixProfile? Profile, string? GameCwd);
 
     public WorkbenchModel Model { get; } = new();
 

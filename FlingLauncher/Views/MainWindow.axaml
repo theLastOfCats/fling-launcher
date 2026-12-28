@@ -79,7 +79,7 @@
           <ListBox Grid.Row="1" x:Name="GameRail" ItemsSource="{Binding RailRows}"
                    SelectedItem="{Binding Selected, Mode=OneWay}">
             <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="views:GameRow">
+              <DataTemplate x:DataType="services:GameRow">
                 <Grid ColumnDefinitions="*,Auto">
                   <StackPanel Grid.Column="0" Spacing="4">
                     <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="Medium"
