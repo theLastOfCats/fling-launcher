@@ -397,3 +397,38 @@ mod tests {
         assert!(status.ready(), "{:?}", status.missing);
     }
 }
+
+#[cfg(test)]
+mod gate_vectors {
+    use super::*;
+
+    #[test]
+    fn registry_eval_vectors_match_the_csharp_gates() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests-vectors/registry-eval.json");
+        let text = std::fs::read_to_string(&path).expect("registry-eval.json must exist");
+        let doc: serde_json::Value =
+            serde_json::from_str(&text).expect("registry-eval.json parses");
+        let cases = doc["cases"].as_array().expect("cases array");
+        assert!(!cases.is_empty());
+        for case in cases {
+            let name = case["name"].as_str().unwrap_or("?");
+            let registry = case["registry"].as_str().unwrap();
+            let status = evaluate_registry(registry);
+            assert_eq!(
+                status.dotnet_ready,
+                case["dotnet_ready"].as_bool().unwrap(),
+                "{name}"
+            );
+            assert_eq!(status.vc_ready, case["vc_ready"].as_bool().unwrap(), "{name}");
+            assert_eq!(status.unknown, case["unknown"].as_bool().unwrap(), "{name}");
+            let expected: Vec<String> = case["missing"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| m.as_str().unwrap().to_string())
+                .collect();
+            assert_eq!(status.missing, expected, "{name}");
+        }
+    }
+}

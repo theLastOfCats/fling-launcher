@@ -1480,7 +1480,7 @@ dependencies = [
 
 [[package]]
 name = "fling-app"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "fling-core",
  "futures",
@@ -1490,7 +1490,7 @@ dependencies = [
 
 [[package]]
 name = "fling-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "fling-core",
  "serde",
@@ -1499,7 +1499,7 @@ dependencies = [
 
 [[package]]
 name = "fling-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dirs 5.0.1",
  "hex",

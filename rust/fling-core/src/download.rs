@@ -2107,3 +2107,37 @@ mod tests {
         assert!(error.message().contains("non-archive"));
     }
 }
+
+#[cfg(test)]
+mod gate_vectors {
+    use super::*;
+
+    fn load_vectors() -> serde_json::Value {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests-vectors/url-gate.json");
+        let text = std::fs::read_to_string(&path).expect("url-gate.json must exist");
+        serde_json::from_str(&text).expect("url-gate.json parses")
+    }
+
+    #[test]
+    fn url_gate_vectors_match_the_csharp_gates() {
+        let doc = load_vectors();
+        let cases = doc["cases"].as_array().expect("cases array");
+        assert!(!cases.is_empty());
+        for case in cases {
+            let url = case["url"].as_str().unwrap();
+            let archive = try_accept_archive_url(url);
+            assert_eq!(
+                archive.is_some(),
+                case["archive"].as_bool().unwrap(),
+                "archive gate: {url}"
+            );
+            assert_eq!(archive.as_deref(), case["label"].as_str(), "label: {url}");
+            assert_eq!(
+                is_same_fling_origin(url),
+                case["same_origin"].as_bool().unwrap(),
+                "origin: {url}"
+            );
+        }
+    }
+}

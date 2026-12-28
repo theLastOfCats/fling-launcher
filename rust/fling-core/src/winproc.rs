@@ -9,9 +9,6 @@ use crate::proton::RuntimeStatus;
 #[cfg(windows)]
 const MIN_DOTNET_RELEASE: u32 = 528040; // .NET Framework 4.8
 
-static FAKE_PROCESSES: Mutex<Option<Vec<(i32, String)>>> = Mutex::new(None);
-static FAKE_RUNTIME_STATUS: Mutex<Option<RuntimeStatus>> = Mutex::new(None);
-
 #[cfg(test)]
 static TEST_LOCK: Mutex<()> = Mutex::new(());
 
@@ -25,24 +22,39 @@ fn lock_unpoison<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Test seam: when set, process queries read this list instead of Win32 Process APIs.
-pub fn set_fake_processes(processes: Vec<(i32, String)>) {
-    *lock_unpoison(&FAKE_PROCESSES) = Some(processes);
-}
+/// Test seams for process/runtime queries, compiled only into tests: release builds carry
+/// no fake hooks (mirrors proc::fake).
+#[cfg(test)]
+pub(crate) mod fake {
+    use super::{lock_unpoison, RuntimeStatus};
+    use std::sync::Mutex;
 
-/// Clears the process test seam.
-pub fn clear_fake_processes() {
-    *lock_unpoison(&FAKE_PROCESSES) = None;
-}
+    static FAKE_PROCESSES: Mutex<Option<Vec<(i32, String)>>> = Mutex::new(None);
+    static FAKE_RUNTIME_STATUS: Mutex<Option<RuntimeStatus>> = Mutex::new(None);
 
-/// Test seam: when set, runtime registry queries return this status.
-pub fn set_fake_runtime_status(status: RuntimeStatus) {
-    *lock_unpoison(&FAKE_RUNTIME_STATUS) = Some(status);
-}
+    pub(crate) fn set_fake_processes(processes: Vec<(i32, String)>) {
+        *lock_unpoison(&FAKE_PROCESSES) = Some(processes);
+    }
 
-/// Clears the runtime test seam.
-pub fn clear_fake_runtime_status() {
-    *lock_unpoison(&FAKE_RUNTIME_STATUS) = None;
+    pub(crate) fn clear_fake_processes() {
+        *lock_unpoison(&FAKE_PROCESSES) = None;
+    }
+
+    pub(crate) fn fake_processes() -> Option<Vec<(i32, String)>> {
+        lock_unpoison(&FAKE_PROCESSES).clone()
+    }
+
+    pub(crate) fn set_fake_runtime_status(status: RuntimeStatus) {
+        *lock_unpoison(&FAKE_RUNTIME_STATUS) = Some(status);
+    }
+
+    pub(crate) fn clear_fake_runtime_status() {
+        *lock_unpoison(&FAKE_RUNTIME_STATUS) = None;
+    }
+
+    pub(crate) fn fake_runtime_status() -> Option<RuntimeStatus> {
+        lock_unpoison(&FAKE_RUNTIME_STATUS).clone()
+    }
 }
 
 /// Finds a running Windows process whose executable resides inside `install_dir`.
@@ -96,7 +108,8 @@ where
 }
 
 fn enumerate_process_paths() -> Vec<(i32, String)> {
-    if let Some(fakes) = lock_unpoison(&FAKE_PROCESSES).clone() {
+    #[cfg(test)]
+    if let Some(fakes) = fake::fake_processes() {
         return fakes;
     }
     #[cfg(windows)]
@@ -144,7 +157,8 @@ pub fn read_steam_path_from_registry() -> Option<String> {
 
 /// Evaluates native Windows .NET Framework 4.8 and VC++ 2022 redistributable keys (read-only).
 pub fn read_windows_runtime_status() -> RuntimeStatus {
-    if let Some(fake) = lock_unpoison(&FAKE_RUNTIME_STATUS).clone() {
+    #[cfg(test)]
+    if let Some(fake) = fake::fake_runtime_status() {
         return fake;
     }
     #[cfg(not(windows))]
@@ -458,8 +472,8 @@ mod tests {
 
     impl Drop for Cleanup {
         fn drop(&mut self) {
-            clear_fake_processes();
-            clear_fake_runtime_status();
+            fake::clear_fake_processes();
+            fake::clear_fake_runtime_status();
         }
     }
 
@@ -467,7 +481,7 @@ mod tests {
     fn resolve_windows_steam_matches_case_insensitively_under_install_dir() {
         let _g = test_lock();
         let _c = Cleanup;
-        set_fake_processes(vec![
+        fake::set_fake_processes(vec![
             (1100, r"C:\Windows\System32\notepad.exe".to_string()),
             (
                 2244,
@@ -483,7 +497,7 @@ mod tests {
     fn find_running_process_under_rejects_nonexistent_directory_and_non_exe() {
         let _g = test_lock();
         let _c = Cleanup;
-        set_fake_processes(vec![
+        fake::set_fake_processes(vec![
             (1100, r"C:\Games\Demo\readme.txt".to_string()),
             (1101, r"C:\Games\Demo\demo.exe".to_string()),
         ]);
@@ -496,7 +510,7 @@ mod tests {
     fn resolve_windows_local_matches_game_exe_or_running_alias() {
         let _g = test_lock();
         let _c = Cleanup;
-        set_fake_processes(vec![(
+        fake::set_fake_processes(vec![(
             3311,
             r"D:\Games\Hollow Knight\hollow_knight.exe".to_string(),
         )]);
@@ -516,7 +530,7 @@ mod tests {
     fn windows_runtime_status_honors_test_seam_and_reports_unknown_off_windows() {
         let _g = test_lock();
         let _c = Cleanup;
-        clear_fake_runtime_status();
+        fake::clear_fake_runtime_status();
         let status = read_windows_runtime_status();
         if cfg!(windows) {
             assert!(!status.unknown || status.unknown_reason.is_some());
@@ -525,7 +539,7 @@ mod tests {
             assert_eq!(status.unknown_reason.as_deref(), Some("Not running on Windows."));
         }
 
-        set_fake_runtime_status(RuntimeStatus {
+        fake::set_fake_runtime_status(RuntimeStatus {
             dotnet_ready: true,
             vc_ready: true,
             missing: Vec::new(),

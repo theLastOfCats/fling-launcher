@@ -975,10 +975,10 @@ mod tests {
 
         let value = serde_json::to_value(CliVersionResponse {
             ok: true,
-            version: "0.2.0".to_string(),
+            version: "0.3.0".to_string(),
         })
         .unwrap();
-        assert_eq!(value, json!({"ok": true, "version": "0.2.0"}));
+        assert_eq!(value, json!({"ok": true, "version": "0.3.0"}));
 
         let value = serde_json::to_value(CliGamesResponse {
             ok: true,

@@ -222,11 +222,17 @@ impl RunningChild {
 pub type StartedCallback = Arc<dyn Fn(&RunningChild) + Send + Sync>;
 pub type ExitedCallback = Arc<dyn Fn(&RunningChild, i32) + Send + Sync>;
 
+/// Spawn seam: how a prepared [`std::process::Command`] becomes a child. Production uses
+/// `Command::spawn`; tests inject failing or scripted spawns without touching real binaries.
+pub type SpawnFn =
+    dyn Fn(&mut std::process::Command) -> std::io::Result<std::process::Child> + Send + Sync;
+
 struct ProcessHostInner {
     children: Mutex<Vec<Arc<RunningChild>>>,
     next_id: AtomicU64,
     started: Mutex<Option<StartedCallback>>,
     exited: Mutex<Option<ExitedCallback>>,
+    spawn: Arc<SpawnFn>,
 }
 
 /// Launches and reaps child processes, keeping a bounded log tail. Distinguishes started vs
@@ -243,12 +249,17 @@ impl Default for ProcessHost {
 
 impl ProcessHost {
     pub fn new() -> Self {
+        Self::with_spawn(Arc::new(|cmd| cmd.spawn()))
+    }
+
+    pub fn with_spawn(spawn: Arc<SpawnFn>) -> Self {
         Self {
             inner: Arc::new(ProcessHostInner {
                 children: Mutex::new(Vec::new()),
                 next_id: AtomicU64::new(1),
                 started: Mutex::new(None),
                 exited: Mutex::new(None),
+                spawn,
             }),
         }
     }
@@ -288,7 +299,7 @@ impl ProcessHost {
             cmd.stdout(Stdio::piped());
             cmd.stderr(Stdio::piped());
         }
-        let mut child = cmd.spawn().map_err(|e| Error::Spawn {
+        let mut child = (self.inner.spawn)(&mut cmd).map_err(|e| Error::Spawn {
             executable: spec.executable.clone(),
             message: e.to_string(),
         })?;
@@ -614,6 +625,53 @@ mod tests {
     fn format_launch_error_returns_message() {
         let err = std::io::Error::new(std::io::ErrorKind::NotFound, "missing exe");
         assert!(format_launch_error(&err).contains("missing exe"));
+    }
+
+    #[test]
+    fn process_host_spawn_failure_surfaces_without_starting() {
+        let host = ProcessHost::with_spawn(Arc::new(|_cmd| {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "no such exe",
+            ))
+        }));
+        let spec = ProcessSpec::new("definitely-missing-binary", vec![]);
+        let err = match host.start(&spec, "Game", &[]) {
+            Ok(_) => panic!("start must fail with the injected spawn error"),
+            Err(e) => e,
+        };
+        assert!(matches!(err, Error::Spawn { .. }), "{err:?}");
+        assert!(host.children().is_empty());
+    }
+
+    #[test]
+    fn process_host_injected_spawner_controls_child() {
+        use std::process::{Command, Stdio};
+        let host = ProcessHost::with_spawn(Arc::new(|_cmd: &mut Command| {
+            Command::new("/bin/sh")
+                .args(["-c", "echo from-spawner; exit 7"])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+        }));
+        let exited = Arc::new(Mutex::new(None::<i32>));
+        let exited_cb = exited.clone();
+        host.set_on_exited(Some(Arc::new(move |_child, code| {
+            *exited_cb.lock().unwrap_or_else(|e| e.into_inner()) = Some(code);
+        })));
+        let spec = ProcessSpec::new("ignored-by-spawner", vec![]);
+        let child = host.start(&spec, "Trainer", &[]).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            if child.exit_code().is_some() {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "child never exited");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(child.exit_code(), Some(7));
+        assert_eq!(*exited.lock().unwrap_or_else(|e| e.into_inner()), Some(7));
+        assert!(host.tail(&child, 5).contains("from-spawner"));
     }
 
     #[test]

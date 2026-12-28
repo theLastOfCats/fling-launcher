@@ -30,23 +30,10 @@ use fling_core::validation;
 use futures::StreamExt;
 use gpui::{ClickEvent, Context, FocusHandle, KeyDownEvent, Window};
 
-use crate::model::{GameRow, WorkbenchModel};
+use crate::model::{dispatch_identity_matches, GameRow, WorkbenchModel};
 use crate::theme;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum FlowStep {
-    Trainer,
-    Prefix,
-    Game,
-    Launch,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum PrimaryActionKind {
-    Search,
-    Download,
-    RunTrainer,
-}
+pub use crate::model::{FlowStep, PrimaryActionKind};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum InputField {
@@ -503,22 +490,14 @@ impl Workbench {
     }
 
     fn recommended_step(&self) -> FlowStep {
-        if self.model.selected.is_none() {
-            return FlowStep::Trainer;
-        }
-        if !self.has_verified_trainer() {
-            return FlowStep::Trainer;
-        }
-        if self.prefix_needs_first_launch {
-            return FlowStep::Game;
-        }
-        if !self.prefix_ready && self.prefix_can_prepare {
-            return FlowStep::Prefix;
-        }
-        if !self.selected_running {
-            return FlowStep::Game;
-        }
-        FlowStep::Launch
+        crate::model::recommended_step(
+            self.model.selected.is_some(),
+            self.has_verified_trainer(),
+            self.prefix_needs_first_launch,
+            self.prefix_ready,
+            self.prefix_can_prepare,
+            self.selected_running,
+        )
     }
 
     pub fn set_active_step(&mut self, step: FlowStep, cx: &mut Context<Self>) {
@@ -1284,10 +1263,7 @@ impl Workbench {
                     return;
                 }
                 let target = rechecked.target.clone().unwrap();
-                if target.prefix_canonical != resolved_target.prefix_canonical
-                    || target.wineserver_pid != resolved_target.wineserver_pid
-                    || target.proton_dir != resolved_target.proton_dir
-                {
+                if !dispatch_identity_matches(&resolved_target, &target) {
                     this.set_status(t("status.session_changed"), true);
                     this.busy = false;
                     cx.notify();

@@ -8,6 +8,7 @@ use fling_core::download::{DownloadedTrainer, Release};
 use fling_core::faugus::FaugusScan;
 use fling_core::localization::{f, t};
 use fling_core::model::{GameId, LibraryStore, PrefixProfile};
+use fling_core::proc::RunningTarget;
 use fling_core::steam::SteamScan;
 
 /// One library rail row: game plus its derived state for display.
@@ -36,6 +37,54 @@ impl GameRow {
             t("rail.tooltip.hide")
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FlowStep {
+    Trainer,
+    Prefix,
+    Game,
+    Launch,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PrimaryActionKind {
+    Search,
+    Download,
+    RunTrainer,
+}
+
+/// The 4-step recommendation as a pure function of the derived state (the GPUI shell
+/// previously computed this inline in its entity, untestable without a window).
+pub fn recommended_step(
+    has_selection: bool,
+    has_verified_trainer: bool,
+    prefix_needs_first_launch: bool,
+    prefix_ready: bool,
+    prefix_can_prepare: bool,
+    selected_running: bool,
+) -> FlowStep {
+    if !has_selection || !has_verified_trainer {
+        return FlowStep::Trainer;
+    }
+    if prefix_needs_first_launch {
+        return FlowStep::Game;
+    }
+    if !prefix_ready && prefix_can_prepare {
+        return FlowStep::Prefix;
+    }
+    if !selected_running {
+        return FlowStep::Game;
+    }
+    FlowStep::Launch
+}
+
+/// Session identity equality for dispatch recheck: canonical prefix, wineserver pid and
+/// Proton directory must all match the pre-confirmation resolution.
+pub fn dispatch_identity_matches(before: &RunningTarget, after: &RunningTarget) -> bool {
+    before.prefix_canonical == after.prefix_canonical
+        && before.wineserver_pid == after.wineserver_pid
+        && before.proton_dir == after.proton_dir
 }
 
 #[derive(Debug, Clone)]
@@ -734,5 +783,48 @@ mod tests {
         );
 
         assert!(model.catalog_matches.is_empty());
+    }
+
+    #[test]
+    fn recommended_step_covers_every_branch() {
+        // No selection or no verified trainer always lands on Trainer.
+        assert_eq!(recommended_step(false, true, false, true, false, true), FlowStep::Trainer);
+        assert_eq!(recommended_step(true, false, false, true, false, true), FlowStep::Trainer);
+        // Verified but prefix never initialized -> launch the game once first.
+        assert_eq!(recommended_step(true, true, true, false, false, false), FlowStep::Game);
+        // Verified, prefix preparable but not ready -> Prefix.
+        assert_eq!(recommended_step(true, true, false, false, true, false), FlowStep::Prefix);
+        // Verified, prefix ready, game not running -> Game.
+        assert_eq!(recommended_step(true, true, false, true, false, false), FlowStep::Game);
+        // Everything ready -> Launch.
+        assert_eq!(recommended_step(true, true, false, true, false, true), FlowStep::Launch);
+    }
+
+    #[test]
+    fn dispatch_identity_requires_all_three_fields() {
+        let base = RunningTarget {
+            prefix_canonical: "/pfx".to_string(),
+            proton_dir: "/proton".to_string(),
+            wineserver_pid: 42,
+            steam_app_id: Some(1332010),
+        };
+        assert!(dispatch_identity_matches(&base, &base.clone()));
+
+        let mut changed = base.clone();
+        changed.prefix_canonical = "/other".to_string();
+        assert!(!dispatch_identity_matches(&base, &changed));
+
+        let mut changed = base.clone();
+        changed.wineserver_pid = 43;
+        assert!(!dispatch_identity_matches(&base, &changed));
+
+        let mut changed = base.clone();
+        changed.proton_dir = "/other-proton".to_string();
+        assert!(!dispatch_identity_matches(&base, &changed));
+
+        // AppID is not part of dispatch identity.
+        let mut changed = base.clone();
+        changed.steam_app_id = Some(7);
+        assert!(dispatch_identity_matches(&base, &changed));
     }
 }
