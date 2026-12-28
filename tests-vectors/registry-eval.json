@@ -1,0 +1,41 @@
+{
+  "description": "Cross-language vectors for ProtonRuntime.EvaluateRegistry (C#) and fling_core::proton::evaluate_registry (Rust). Unknown-reason text is implementation-local and intentionally not pinned; flags and the ordered missing list are the contract.",
+  "cases": [
+    {
+      "name": "ready_all_boundary_values",
+      "registry": "WINE REGISTRY Version 2\n#arch=win64\n\n[Software\\\\Microsoft\\\\NET Framework Setup\\\\NDP\\\\v4\\\\Full]\n\"Install\"=dword:00000001\n\"Release\"=dword:00080ea8\n\n[Software\\\\Wow6432Node\\\\Microsoft\\\\NET Framework Setup\\\\NDP\\\\v4\\\\Full]\n\"Install\"=dword:00000001\n\"Release\"=dword:00080ea8\n\n[Software\\\\Microsoft\\\\VisualStudio\\\\14.0\\\\VC\\\\Runtimes\\\\x64]\n\"Installed\"=dword:00000001\n\"Minor\"=dword:0000001e\n\n[Software\\\\Wow6432Node\\\\Microsoft\\\\VisualStudio\\\\14.0\\\\VC\\\\Runtimes\\\\x86]\n\"Installed\"=dword:00000001\n\"Minor\"=dword:0000001e\n",
+      "dotnet_ready": true, "vc_ready": true, "unknown": false, "missing": []
+    },
+    {
+      "name": "missing_vc_x86_minor_29",
+      "registry": "WINE REGISTRY Version 2\n#arch=win64\n\n[Software\\\\Microsoft\\\\NET Framework Setup\\\\NDP\\\\v4\\\\Full]\n\"Install\"=dword:00000001\n\"Release\"=dword:00080ea8\n\n[Software\\\\Wow6432Node\\\\Microsoft\\\\NET Framework Setup\\\\NDP\\\\v4\\\\Full]\n\"Install\"=dword:00000001\n\"Release\"=dword:00080ea8\n\n[Software\\\\Microsoft\\\\VisualStudio\\\\14.0\\\\VC\\\\Runtimes\\\\x64]\n\"Installed\"=dword:00000001\n\"Minor\"=dword:0000001e\n\n[Software\\\\Wow6432Node\\\\Microsoft\\\\VisualStudio\\\\14.0\\\\VC\\\\Runtimes\\\\x86]\n\"Installed\"=dword:00000001\n\"Minor\"=dword:0000001d\n",
+      "dotnet_ready": true, "vc_ready": false, "unknown": false, "missing": ["VC++ 2022 x86"]
+    },
+    {
+      "name": "missing_dotnet_wow_release_below_min",
+      "registry": "WINE REGISTRY Version 2\n#arch=win64\n\n[Software\\\\Microsoft\\\\NET Framework Setup\\\\NDP\\\\v4\\\\Full]\n\"Install\"=dword:00000001\n\"Release\"=dword:00080ea8\n\n[Software\\\\Wow6432Node\\\\Microsoft\\\\NET Framework Setup\\\\NDP\\\\v4\\\\Full]\n\"Install\"=dword:00000001\n\"Release\"=dword:00080880\n\n[Software\\\\Microsoft\\\\VisualStudio\\\\14.0\\\\VC\\\\Runtimes\\\\x64]\n\"Installed\"=dword:00000001\n\"Minor\"=dword:0000001e\n\n[Software\\\\Wow6432Node\\\\Microsoft\\\\VisualStudio\\\\14.0\\\\VC\\\\Runtimes\\\\x86]\n\"Installed\"=dword:00000001\n\"Minor\"=dword:0000001e\n",
+      "dotnet_ready": false, "vc_ready": true, "unknown": false, "missing": [".NET 4.8 (32-bit)"]
+    },
+    {
+      "name": "header_only_everything_missing",
+      "registry": "WINE REGISTRY Version 2\n#arch=win64\n",
+      "dotnet_ready": false, "vc_ready": false, "unknown": false,
+      "missing": [".NET 4.8", ".NET 4.8 (32-bit)", "VC++ 2022 x64", "VC++ 2022 x86"]
+    },
+    {
+      "name": "not_a_wine_v2_registry",
+      "registry": "REGEDIT4\n",
+      "dotnet_ready": false, "vc_ready": false, "unknown": true, "missing": []
+    },
+    {
+      "name": "arch_win32_unknown",
+      "registry": "WINE REGISTRY Version 2\n#arch=win32\n\n[Software\\\\Microsoft\\\\NET Framework Setup\\\\NDP\\\\v4\\\\Full]\n\"Install\"=dword:00000001\n\"Release\"=dword:00080ea8\n",
+      "dotnet_ready": false, "vc_ready": false, "unknown": true, "missing": []
+    },
+    {
+      "name": "value_names_case_insensitive",
+      "registry": "WINE REGISTRY Version 2\n#arch=win64\n\n[Software\\\\Microsoft\\\\NET Framework Setup\\\\NDP\\\\v4\\\\Full]\n\"install\"=dword:00000001\n\"release\"=dword:00080ea8\n\n[Software\\\\Wow6432Node\\\\Microsoft\\\\NET Framework Setup\\\\NDP\\\\v4\\\\Full]\n\"INSTALL\"=dword:00000001\n\"RELEASE\"=dword:00080ea8\n\n[Software\\\\Microsoft\\\\VisualStudio\\\\14.0\\\\VC\\\\Runtimes\\\\x64]\n\"installed\"=dword:00000001\n\"minor\"=dword:0000001e\n\n[Software\\\\Wow6432Node\\\\Microsoft\\\\VisualStudio\\\\14.0\\\\VC\\\\Runtimes\\\\x86]\n\"INSTALLED\"=dword:00000001\n\"MINOR\"=dword:0000001e\n",
+      "dotnet_ready": true, "vc_ready": true, "unknown": false, "missing": []
+    }
+  ]
+}
