@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import platform
 import shutil
 from typing import Any
 
@@ -12,7 +13,13 @@ class Plugin:
     launch logic to the standalone fling-launcher-cli (or FlingLauncher --cli) NativeAOT binary."""
 
     def _find_binary(self) -> str | None:
+        bundled = (
+            "fling-launcher-cli-arm64"
+            if platform.machine().lower() in ("aarch64", "arm64")
+            else "fling-launcher-cli"
+        )
         candidates = [
+            os.path.join(decky.DECKY_PLUGIN_DIR, "bin", bundled),
             os.path.join(decky.DECKY_PLUGIN_DIR, "bin", "fling-launcher-cli"),
             os.path.join(decky.DECKY_PLUGIN_DIR, "bin", "FlingLauncher"),
             os.path.expanduser("~/Applications/fling-launcher-cli"),

@@ -17,12 +17,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: "10.0.405"
 
       - name: Run unit and headless UI tests
         run: dotnet test -c Release
@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install NativeAOT & AppImage prerequisites
         run: |
@@ -42,9 +42,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends clang zlib1g-dev desktop-file-utils
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: "10.0.405"
 
       - name: Resolve version
         id: meta
@@ -54,7 +54,7 @@ jobs:
             VERSION="${TAG#v}"
           else
             TAG="dev-${GITHUB_SHA::7}"
-            VERSION="0.2.0-dev.${GITHUB_SHA::7}"
+            VERSION="0.3.0-dev.${GITHUB_SHA::7}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
@@ -112,11 +112,15 @@ jobs:
           cp "$GUI_DIR/FlingLauncher" "$APPDIR/usr/bin/"
           cp "$GUI_DIR"/lib*.so "$APPDIR/usr/bin/"
           chmod +x "$APPDIR/usr/bin/FlingLauncher"
-          cp packaging/fling-launcher.desktop "$APPDIR/fling-launcher.desktop"
+          cp packaging/fling-launcher.desktop "$APPDIR/io.github.thelastofcats.fling-launcher.desktop"
+          mkdir -p "$APPDIR/usr/share/applications"
+          cp packaging/fling-launcher.desktop "$APPDIR/usr/share/applications/io.github.thelastofcats.fling-launcher.desktop"
           cp packaging/fling-launcher-256.png "$APPDIR/fling-launcher.png"
           cp packaging/fling-launcher-256.png "$APPDIR/.DirIcon"
           cp packaging/fling-launcher-256.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/fling-launcher.png"
           cp packaging/fling-launcher.svg "$APPDIR/usr/share/icons/hicolor/scalable/apps/fling-launcher.svg"
+          mkdir -p "$APPDIR/usr/share/metainfo"
+          cp packaging/fling-launcher.appdata.xml "$APPDIR/usr/share/metainfo/io.github.thelastofcats.fling-launcher.appdata.xml"
           cat <<'EOF' > "$APPDIR/AppRun"
           #!/bin/sh
           HERE="$(dirname "$(readlink -f "$0")")"
@@ -125,6 +129,7 @@ jobs:
           EOF
           chmod +x "$APPDIR/AppRun"
 
+          chmod -R a+rX "$APPDIR"
           curl -fsSL -o appimagetool-x86_64.AppImage \
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool-x86_64.AppImage
@@ -132,22 +137,91 @@ jobs:
           ls -lh artifacts/
 
       - name: Upload Linux workflow artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fling-launcher-${{ steps.meta.outputs.tag }}-linux-x64
           path: artifacts/*
 
+  package-cli-linux-arm64:
+    name: NativeAOT Package (Linux ARM64 CLI)
+    needs: test
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install NativeAOT prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang zlib1g-dev
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.405"
+
+      - name: Resolve version
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            VERSION="${TAG#v}"
+          else
+            TAG="dev-${GITHUB_SHA::7}"
+            VERSION="0.3.0-dev.${GITHUB_SHA::7}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish NativeAOT CLI (linux-arm64)
+        run: |
+          dotnet publish FlingLauncher.Cli/FlingLauncher.Cli.csproj \
+            -c Release \
+            -r linux-arm64 \
+            -p:Version="${{ steps.meta.outputs.version }}"
+
+      - name: Smoke-test standalone CLI binary
+        run: |
+          CLI_DIR="FlingLauncher.Cli/bin/Release/net10.0/linux-arm64/publish"
+          if compgen -G "$CLI_DIR/*.so" >/dev/null; then
+            echo "Unexpected shared libraries in standalone CLI publish output:" >&2
+            ls -la "$CLI_DIR" >&2
+            exit 1
+          fi
+          "$CLI_DIR/fling-launcher-cli" version
+          "$CLI_DIR/fling-launcher-cli" --cli version
+
+      - name: Build standalone CLI tarball
+        run: |
+          VERSION="${{ steps.meta.outputs.version }}"
+          CLI_DIR="FlingLauncher.Cli/bin/Release/net10.0/linux-arm64/publish"
+          mkdir -p artifacts
+          CLI_STAGE="dist/fling-launcher-cli-${VERSION}-linux-arm64"
+          mkdir -p "$CLI_STAGE"
+          cp "$CLI_DIR/fling-launcher-cli" "$CLI_STAGE/"
+          cp README.md LICENSE "$CLI_STAGE/"
+          chmod +x "$CLI_STAGE/fling-launcher-cli"
+          tar -C dist -czf "artifacts/fling-launcher-cli-${VERSION}-linux-arm64.tar.gz" "fling-launcher-cli-${VERSION}-linux-arm64"
+          ls -lh artifacts/
+
+      - name: Upload Linux ARM64 CLI artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: fling-launcher-${{ steps.meta.outputs.tag }}-linux-arm64
+          path: artifacts/*
+
   package-decky-plugin:
     name: Decky Loader Plugin (SteamOS zip)
-    needs: package-linux-x64
+    needs: [package-linux-x64, package-cli-linux-arm64]
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: "npm"
@@ -161,7 +235,7 @@ jobs:
             VERSION="${TAG#v}"
           else
             TAG="dev-${GITHUB_SHA::7}"
-            VERSION="0.2.0-dev.${GITHUB_SHA::7}"
+            VERSION="0.3.0-dev.${GITHUB_SHA::7}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
@@ -174,10 +248,16 @@ jobs:
           npm --prefix decky-plugin run build
 
       - name: Download standalone Linux CLI artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: fling-launcher-${{ steps.meta.outputs.tag }}-linux-x64
           path: downloaded-linux
+
+      - name: Download standalone Linux ARM64 CLI artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: fling-launcher-${{ steps.meta.outputs.tag }}-linux-arm64
+          path: downloaded-linux-arm64
 
       - name: Assemble Decky plugin zip
         run: |
@@ -188,6 +268,10 @@ jobs:
           tar -xzf "downloaded-linux/fling-launcher-cli-${VERSION}-linux-x64.tar.gz" -C dist/
           cp "dist/fling-launcher-cli-${VERSION}-linux-x64/fling-launcher-cli" "$PLUGIN_ROOT/bin/fling-launcher-cli"
           chmod +x "$PLUGIN_ROOT/bin/fling-launcher-cli"
+
+          tar -xzf "downloaded-linux-arm64/fling-launcher-cli-${VERSION}-linux-arm64.tar.gz" -C dist/
+          cp "dist/fling-launcher-cli-${VERSION}-linux-arm64/fling-launcher-cli" "$PLUGIN_ROOT/bin/fling-launcher-cli-arm64"
+          chmod +x "$PLUGIN_ROOT/bin/fling-launcher-cli-arm64"
 
           cp decky-plugin/plugin.json "$PLUGIN_ROOT/"
           cp decky-plugin/main.py "$PLUGIN_ROOT/"
@@ -207,7 +291,7 @@ jobs:
           ls -lh artifacts/
 
       - name: Upload Decky plugin artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fling-launcher-${{ steps.meta.outputs.tag }}-decky
           path: artifacts/*
@@ -219,12 +303,12 @@ jobs:
     runs-on: windows-2022
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: "10.0.405"
 
       - name: Resolve version
         id: meta
@@ -236,7 +320,7 @@ jobs:
           } else {
             $short = $env:GITHUB_SHA.Substring(0, 7)
             $tag = "dev-$short"
-            $version = "0.2.0-dev.$short"
+            $version = "0.3.0-dev.$short"
           }
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
@@ -291,19 +375,19 @@ jobs:
           Get-ChildItem artifacts/
 
       - name: Upload Windows workflow artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fling-launcher-${{ steps.meta.outputs.tag }}-win-x64
           path: artifacts/*
 
   publish-release:
     name: Publish GitHub Release
-    needs: [package-linux-x64, package-win-x64, package-decky-plugin]
+    needs: [package-linux-x64, package-cli-linux-arm64, package-win-x64, package-decky-plugin]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     steps:
       - name: Download all release artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: release-assets
           merge-multiple: true

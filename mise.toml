@@ -1,0 +1,4 @@
+[settings]
+# Let mise honor the pinned .NET SDK in global.json (10.0.405) instead of
+# the globally default dotnet version.
+idiomatic_version_file_enable_tools = ["dotnet"]

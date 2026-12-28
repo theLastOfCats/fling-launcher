@@ -7,13 +7,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>FlingLauncher</AssemblyName>
     <RootNamespace>FlingLauncher</RootNamespace>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Product>FLiNG Launcher</Product>
     <Description>Independent FLiNG standalone trainer workbench for Linux and Windows (Steam/Proton, UMU, Faugus, and local Wine prefixes).</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryType>git</RepositoryType>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <PublishAot>true</PublishAot>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
     <ApplicationIcon>..\packaging\fling-launcher.ico</ApplicationIcon>
   </PropertyGroup>
@@ -23,13 +24,18 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Avalonia" Version="12.2.0" />
-    <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.X11" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\FlingLauncher.Core\FlingLauncher.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
   </ItemGroup>
 
   <ItemGroup>

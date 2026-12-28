@@ -2,6 +2,12 @@
 
 Independent desktop workbench and headless CLI for Linux, SteamOS, and Windows for finding, verifying, and running FLiNG standalone trainers alongside offline single-player games. Not affiliated with FLiNG or LaLa.
 
+## Screenshots
+
+![FLiNG Launcher workbench — dark theme](docs/screenshots/workbench-dark.png)
+
+![FLiNG Launcher workbench — light theme](docs/screenshots/workbench-light.png)
+
 ## Features
 
 - **Mixed library discovery:** installed Steam games (`libraryfolders.vdf` + `appmanifest_*.acf`), Faugus Launcher entries on Linux (`games.json`), and manually registered local `.exe` games with file/folder pickers and installed Proton discovery on Linux.
@@ -113,7 +119,7 @@ fling-launcher-cli delete --appid 1332010 --dir <trainer-dir>
 Requires [.NET 10 SDK](https://dotnet.microsoft.com/) (and `clang` + `zlib1g-dev` on Linux, or Visual Studio C++ Build Tools on Windows, for NativeAOT publishing):
 
 ```bash
-# Run offline unit and headless UI tests (204 tests)
+# Run offline unit and headless UI tests
 dotnet test
 
 # Run the desktop app
