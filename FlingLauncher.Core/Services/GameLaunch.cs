@@ -193,6 +193,9 @@ public sealed class ProcessHost
         {
             int code;
             try { code = process.ExitCode; } catch { code = -1; }
+            // Drain buffered output (bounded) before subscribers read the tail: disposing the
+            // process first can drop async reader callbacks for fast-exiting children.
+            try { process.WaitForExit(1000); } catch { }
             lock (_gate) Children.Remove(child);
             try { Exited?.Invoke(child, code); }
             finally { try { process.Dispose(); } catch { } }
