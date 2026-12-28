@@ -344,47 +344,63 @@ public static class CliRunner
             trainerDir = downloaded[0].Dir;
         }
 
-        if (!TrainerDownload.TryReadRunnable(gameKey, trainerDir, out var record, out _, out var trainerErr))
-            return WriteError(stdout, trainerErr);
-
-        var trainerExe = Path.Combine(trainerDir, "trainer.exe");
-        if (OperatingSystem.IsWindows())
+        RowTarget WrapResolve()
         {
-            var winTarget = RunningTargetResolver.ResolveWindowsSteam(game);
-            var winRuntime = WindowsPlatform.ReadWindowsRuntimeStatus();
-            if (!winRuntime.Ready && !winRuntime.Unknown)
-                return WriteError(stdout, $"System is missing {string.Join(", ", winRuntime.Missing)}.");
-            var winSpec = GameLaunch.WindowsTrainerCommand(trainerExe, game.InstallDir);
-            using var winProc = Process.Start(winSpec.ToStartInfo())
-                ?? throw new InvalidOperationException($"Could not start '{winSpec.Executable}'.");
-            return WriteOk(stdout,
-                new CliRunResponse(true, winProc.Id, trainerExe, record!.Label, winTarget.PrefixCanonical),
-                FlingJsonContext.Default.CliRunResponse);
+            try
+            {
+                var target = OperatingSystem.IsWindows()
+                    ? RunningTargetResolver.ResolveWindowsSteam(game)
+                    : RunningTargetResolver.ResolveSteam(game);
+                return new RowTarget(true, "", target, game, null, game.InstallDir);
+            }
+            catch (RunningTargetResolver.ResolutionException e)
+            {
+                return new RowTarget(false, e.Message, null, null, null, null);
+            }
         }
 
-        var target = RunningTargetResolver.ResolveSteam(game);
-        using var prefixLock = PrefixLock.Acquire(target.PrefixCanonical);
-
-        // Recheck under prefix lock before dispatch.
-        if (!TrainerDownload.TryReadRunnable(gameKey, trainerDir, out record, out _, out trainerErr))
-            return WriteError(stdout, trainerErr);
-        target = RunningTargetResolver.ResolveSteam(game);
-
-        var runtime = ProtonRuntime.ReadRuntimeStatus(target.PrefixCanonical);
-        if (runtime.Unknown)
-            return WriteError(stdout, runtime.UnknownReason ?? "Registry unreadable; cannot verify runtimes.");
-        if (!runtime.Ready)
-            return WriteError(stdout, $"Prefix is missing {string.Join(", ", runtime.Missing)}. Prepare the prefix first.");
+        // Same gate chain as the shells (TrainerDispatch): the --confirm flag above is the
+        // already-given confirmation, so Begin is followed straight by Commit.
+        var (prepared, beginFailure) = TrainerDispatch.Begin(gameKey, trainerDir, WrapResolve);
+        if (beginFailure is not null)
+            return WriteDispatchError(stdout, beginFailure);
 
         var steamRoot = SteamDiscovery.DefaultSteamRoot() ?? game.SteamRoot;
-        var spec = GameLaunch.SteamTrainerCommand(trainerExe, game, target, steamRoot);
-        var psi = spec.ToStartInfo();
-        using var process = Process.Start(psi)
-            ?? throw new InvalidOperationException($"Could not start '{spec.Executable}'.");
+        var outcome = TrainerDispatch.Commit(prepared!, WrapResolve,
+            rechecked => OperatingSystem.IsWindows()
+                ? GameLaunch.WindowsTrainerCommand(prepared!.TrainerExe,
+                    rechecked.GameCwd ?? rechecked.Target!.PrefixCanonical)
+                : GameLaunch.SteamTrainerCommand(prepared!.TrainerExe, game, rechecked.Target!, steamRoot),
+            spec =>
+            {
+                using var process = Process.Start(spec.ToStartInfo())
+                    ?? throw new InvalidOperationException($"Could not start '{spec.Executable}'.");
+                return process.Id;
+            });
+        if (!outcome.Ok)
+            return WriteDispatchError(stdout, outcome);
+
         return WriteOk(stdout,
-            new CliRunResponse(true, process.Id, trainerExe, record!.Label, target.PrefixCanonical),
+            new CliRunResponse(true, outcome.ProcessId, prepared!.TrainerExe,
+                outcome.Record!.Label, outcome.PrefixCanonical!),
             FlingJsonContext.Default.CliRunResponse);
     }
+
+    static int WriteDispatchError(TextWriter stdout, DispatchOutcome failure) =>
+        WriteError(stdout, failure.Kind switch
+        {
+            DispatchFailure.TrainerNotRunnable => failure.Detail ?? "Cached trainer is not runnable.",
+            DispatchFailure.ResolveFailed => string.IsNullOrEmpty(failure.Detail)
+                ? "No live Steam session found for this game; start the game first."
+                : failure.Detail,
+            DispatchFailure.RuntimeUnknown => failure.Detail ?? "Registry unreadable; cannot verify runtimes.",
+            DispatchFailure.RuntimeMissing => OperatingSystem.IsWindows()
+                ? $"System is missing {string.Join(", ", failure.Missing)}."
+                : $"Prefix is missing {string.Join(", ", failure.Missing)}. Prepare the prefix first.",
+            DispatchFailure.SessionChanged =>
+                "The live session changed before dispatch; nothing was started.",
+            _ => failure.Detail ?? "Dispatch failed.",
+        });
 
     static int HandleDelete(TextWriter stdout, Dictionary<string, string> options)
     {
